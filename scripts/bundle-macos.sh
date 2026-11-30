@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Builds target/release/tern.app from a release build.
+# Pass --install to copy it to /Applications. A locally built app carries no
+# quarantine attribute, so it runs without Developer ID signing or notarization.
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+version="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$root/Cargo.toml" | head -n 1)"
+app="$root/target/release/tern.app"
+
+cargo build --release --locked -p tern --manifest-path "$root/Cargo.toml"
+
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS"
+cp "$root/target/release/tern" "$app/Contents/MacOS/tern"
+cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleExecutable</key>
+	<string>tern</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.opficdev.tern</string>
+	<key>CFBundleName</key>
+	<string>tern</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>${version}</string>
+	<key>CFBundleVersion</key>
+	<string>${version}</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+</dict>
+</plist>
+PLIST
+# Ad-hoc signature so the bundle passes Apple Silicon's code signing check.
+codesign --force --sign - "$app"
+
+if [[ "${1:-}" == "--install" ]]; then
+	rm -rf /Applications/tern.app
+	cp -R "$app" /Applications/
+	echo "installed /Applications/tern.app"
+else
+	echo "$app"
+fi

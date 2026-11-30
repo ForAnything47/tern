@@ -1,0 +1,45 @@
+# tern
+
+tern is an unofficial Rust + GPUI desktop client derived from the T3 Code source code. It targets macOS desktop only. Never use T3 Code's name, wordmark, logos or icons in the app or its assets (see the upstream TRADEMARK.md).
+
+## Layout
+
+- `crates/app`: the GPUI app (binary `tern`). UI comes from `gpui-kit`, which bundles a Zed GPUI snapshot and `gpui-component`.
+- `crates/protocol`: wire types shared by client and server, ported from `upstream/packages/contracts`.
+- `crates/server`: the Rust port of `upstream/apps/server`.
+- `upstream/`: shallow submodule of `opficdev/t3code`. Its pinned commit is the porting baseline.
+
+## Porting
+
+- Treat `upstream/` as read-only reference. Never edit files in it.
+- Until a server feature is ported, the client talks to the upstream Node server. Replace server features one at a time without breaking the client.
+- Port a type or feature only when tern needs it. Do not mirror whole upstream packages up front.
+- Never run an upstream server against `~/.t3/userdata`. It is the developer's live T3 Code database. Use a separate base dir for test data.
+- Bump the baseline in its own commit: `git submodule update --remote --depth 1 upstream`, then `chore(upstream): bump to <sha>`.
+
+## Commands
+
+- Run: `cargo run -p tern`
+- Check before pushing: `cargo fmt --all` and `cargo clippy --workspace --all-targets --locked -- -D warnings`, then `cargo test --workspace --locked`.
+- There are no git hooks, on purpose. Do not add any.
+
+## CI
+
+- CI runs on `ubuntu-latest` (fmt, clippy with `-D warnings`, test).
+- Linux CI does not compile `cfg(target_os = "macos")` code. Build and run such changes locally on macOS.
+- If CI needs another system library for GPUI's Linux backend, add it to the apt step in `.github/workflows/ci.yml`.
+- Dependabot opens grouped monthly PRs for cargo and GitHub Actions. `gpui-kit` gets its own group because its API can change between releases.
+
+## Versions and releases
+
+- Versions are `0.YYYYMMDD.N`: the release date, then the release count for that day starting at 0. Tags add a `v` prefix (`v0.20261130.0`).
+- Bump with `./scripts/bump-version.sh`. It updates `Cargo.toml` and `Cargo.lock`. Do not edit the version by hand.
+- There is no CD. `./scripts/bundle-macos.sh` builds `target/release/tern.app`, and `--install` copies it to `/Applications`.
+
+## Git
+
+- `main` takes changes through PRs only, merged by squash. The PR title becomes the commit title.
+- Branches: `feat/...`, `fix/...`, `chore/...`.
+- PR titles follow Conventional Commits with a crate scope, like upstream: `feat(app): ...`, `fix(protocol): ...`.
+- Commit `Cargo.lock`. CI builds with `--locked`.
+- Do not create remote repositories, push, or change repository settings unless explicitly asked.
