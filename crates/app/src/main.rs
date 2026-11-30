@@ -1,6 +1,8 @@
 mod assets;
 mod backend;
 mod changes_panel;
+#[cfg(target_os = "macos")]
+mod device_art;
 mod device_panel;
 #[cfg(target_os = "macos")]
 mod device_stream;
@@ -24,6 +26,7 @@ mod thread_view;
 mod user_notifications;
 mod window_state;
 mod workspace;
+mod xcode;
 
 use gpui_kit::*;
 use tern_client::Endpoint;
