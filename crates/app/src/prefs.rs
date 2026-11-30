@@ -3,6 +3,7 @@
 //! They live in `~/Library/Application Support/tern/settings.json`, beside
 //! the saved server.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 
@@ -11,6 +12,7 @@ use gpui_kit::{App, Global, Window, px};
 use serde_json::json;
 use tern_client::file_links::OpenWith;
 use tern_client::panel::{ToolLayout, ToolTab};
+use tern_client::sidebar::{SidebarSettings, width};
 use tern_client::usage_limits::ProviderChoices;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +39,12 @@ pub struct Prefs {
     /// The providers the user chose to show in the status bar or hide from
     /// it.
     pub usage_providers: ProviderChoices,
+    /// What the sidebar shows and in what order.
+    pub sidebar: SidebarSettings,
+    /// The keys of the sidebar's project groups the user folded.
+    pub collapsed_groups: BTreeSet<String>,
+    /// How wide the sidebar is, in whole pixels.
+    pub sidebar_width: u16,
 }
 
 impl Default for Prefs {
@@ -53,6 +61,9 @@ impl Default for Prefs {
             panel_tools: ToolLayout::default(),
             status_bar: true,
             usage_providers: ProviderChoices::default(),
+            sidebar: SidebarSettings::default(),
+            collapsed_groups: BTreeSet::new(),
+            sidebar_width: width::DEFAULT as u16,
         }
     }
 }
@@ -285,6 +296,19 @@ fn parse(text: &str) -> Prefs {
             strings(value.get("usageProvidersShown")),
             strings(value.get("usageProvidersHidden")),
         ),
+        sidebar: value
+            .as_object()
+            .map(SidebarSettings::read)
+            .unwrap_or_default(),
+        collapsed_groups: strings(value.get("sidebarCollapsedGroups"))
+            .map(str::to_owned)
+            .collect(),
+        sidebar_width: width::restored(
+            value
+                .get("sidebarWidth")
+                .and_then(serde_json::Value::as_f64)
+                .map(|width| width as f32),
+        ) as u16,
     }
 }
 
@@ -347,6 +371,15 @@ fn merged(existing: Option<&str>, prefs: &Prefs) -> String {
     for (name, value) in fields {
         object.insert(name.to_owned(), value);
     }
+    prefs.sidebar.write(&mut object);
+    object.insert(
+        "sidebarCollapsedGroups".to_owned(),
+        json!(prefs.collapsed_groups),
+    );
+    match width::stored(f32::from(prefs.sidebar_width)) {
+        Some(width) => object.insert("sidebarWidth".to_owned(), json!(width)),
+        None => object.remove("sidebarWidth"),
+    };
     serde_json::Value::Object(object).to_string()
 }
 
@@ -387,6 +420,29 @@ pub fn set_status_bar(on: bool, cx: &mut App) {
 /// next launch.
 pub fn set_usage_provider(instance: &str, visible: bool, cx: &mut App) {
     update(cx, |prefs| prefs.usage_providers.set(instance, visible));
+}
+
+/// Changes what the sidebar shows, and keeps it for the next launch.
+pub fn update_sidebar(cx: &mut App, change: impl FnOnce(&mut SidebarSettings)) {
+    update(cx, |prefs| change(&mut prefs.sidebar));
+}
+
+/// Folds the sidebar's group `key`, or unfolds it, and keeps it for the
+/// next launch.
+pub fn toggle_group(key: &str, cx: &mut App) {
+    update(cx, |prefs| {
+        if !prefs.collapsed_groups.remove(key) {
+            prefs.collapsed_groups.insert(key.to_owned());
+        }
+    });
+}
+
+/// Sets how wide the sidebar is, and keeps it for the next launch.
+pub fn set_sidebar_width(pixels: f32, cx: &mut App) {
+    let pixels = pixels.round().clamp(0., f32::from(u16::MAX)) as u16;
+    if get(cx).sidebar_width != pixels {
+        update(cx, |prefs| prefs.sidebar_width = pixels);
+    }
 }
 
 /// Sets how wide the conversation grows, and keeps it for the next launch.
@@ -524,6 +580,8 @@ mod tests {
             panel_tools: ToolLayout::from_keys(["device"], ["explorer"]),
             status_bar: false,
             usage_providers: ProviderChoices::from_keys(["grok"], ["codex"]),
+            collapsed_groups: ["folder:/work/tern".to_owned()].into(),
+            sidebar_width: 320,
             ..Prefs::default()
         };
         let text = merged(Some(r#"{"future": [1], "chatWidth": "wide"}"#), &prefs);
