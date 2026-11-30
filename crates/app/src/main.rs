@@ -1,6 +1,7 @@
 mod assets;
 mod backend;
 mod changes_panel;
+mod command_output;
 #[cfg(target_os = "macos")]
 mod device_art;
 mod device_panel;
@@ -8,6 +9,8 @@ mod device_panel;
 mod device_stream;
 #[cfg(target_os = "macos")]
 mod device_video;
+mod docker;
+mod docker_panel;
 mod file_panel;
 mod l10n;
 mod look;
@@ -64,6 +67,9 @@ gpui_kit::actions!(
         ToggleChanges,
         /// Shows the thread's pull request beside it, or hides it.
         TogglePullRequest,
+        /// Shows the containers of the Docker engine on this Mac beside the
+        /// thread, or hides them.
+        ToggleDocker,
         /// Copies the number of the thread's pull request.
         CopyPullRequestNumber,
         /// Checks a pull request out and opens a new thread on it.
@@ -223,6 +229,7 @@ pub(crate) fn set_menus(cx: &mut App) {
             MenuItem::action(t.toggle_sidebar, ToggleSidebar),
             MenuItem::action(t.changes, ToggleChanges),
             MenuItem::action(t.pull_request, TogglePullRequest),
+            MenuItem::action(t.docker, ToggleDocker),
             MenuItem::Action {
                 name: t.show_status_bar.into(),
                 action: Box::new(ToggleStatusBar),
