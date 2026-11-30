@@ -22,6 +22,10 @@ tern is an unofficial Rust + GPUI desktop client derived from the T3 Code source
 - Files under `crates/protocol/tests/fixtures` are frames recorded from a real upstream server. Record new ones instead of writing JSON by hand, and replace local paths before committing.
 - Bump the baseline in its own commit: `./scripts/fetch-upstream.sh --bump`, then `chore(upstream): bump to <sha>`.
 
+## UI
+
+- Present screens the way the Orca app does, not T3 Code. The rules are in `docs/ui.md`.
+
 ## Commands
 
 - Run: `cargo run -p tern`. Without a saved server it shows a connect form: paste the pairing link `t3 pair` prints, or a server address and code. The session token is saved in `~/Library/Application Support/tern/server.json`. For development, `TERN_SERVER` (such as `ws://127.0.0.1:3773`) and `TERN_TOKEN` override it.
