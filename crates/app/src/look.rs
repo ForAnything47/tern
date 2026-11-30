@@ -1,0 +1,94 @@
+//! tern's look, as `docs/ui.md` records it from the Orca app: the shared
+//! controls and the sizes the screens agree on. The colors are the theme's,
+//! in `crates/app/themes/tern.json`.
+
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+/// The Lucide icon catalog bundled with gpui-component.
+pub use gpui_kit::assets::IconName as Lucide;
+
+/// The fill of a hovered or open row: `accent`, at half strength in dark
+/// as Orca's `dark:hover:bg-accent/50`.
+pub fn hover_fill(cx: &App) -> Hsla {
+    let theme = cx.theme();
+    if theme.is_dark() {
+        theme.accent.opacity(0.5)
+    } else {
+        theme.accent
+    }
+}
+
+/// Code blocks and popovers, `rounded-lg`.
+pub const RADIUS_LG: f32 = 10.;
+/// The user's bubble, the composer and cards, `rounded-xl`.
+pub const RADIUS_XL: f32 = 14.;
+
+/// A ghost button showing only `icon`, 24px square, with `tooltip` naming
+/// what it does, as Orca's `icon-sm` buttons.
+pub fn icon_button(
+    id: impl Into<ElementId>,
+    icon: impl Into<Icon>,
+    tooltip: impl Into<SharedString>,
+) -> Button {
+    Button::new(id).ghost().small().icon(icon).tooltip(tooltip)
+}
+
+/// A smaller [`icon_button`], 20px square, for actions inside a row or a
+/// message.
+pub fn row_icon_button(
+    id: impl Into<ElementId>,
+    icon: impl Into<Icon>,
+    tooltip: impl Into<SharedString>,
+) -> Button {
+    Button::new(id).ghost().xsmall().icon(icon).tooltip(tooltip)
+}
+
+/// What a screen shows when it has nothing yet: an icon, a line saying so,
+/// and an optional hint under it, centered.
+pub fn empty_state(
+    icon: impl Into<Icon>,
+    title: impl Into<SharedString>,
+    hint: Option<SharedString>,
+    cx: &App,
+) -> Div {
+    let theme = cx.theme();
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap_2()
+        .px_6()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .size_10()
+                .rounded(theme.radius_lg)
+                .bg(theme.muted)
+                .text_color(theme.muted_foreground)
+                .child(icon.into().size_5()),
+        )
+        .child(
+            div()
+                .text_sm()
+                .font_medium()
+                .text_color(theme.foreground)
+                .child(title.into()),
+        )
+        .when_some(hint, |this, hint| {
+            this.child(
+                div()
+                    .max_w(px(320.))
+                    .text_xs()
+                    .text_center()
+                    .text_color(theme.muted_foreground)
+                    .child(hint),
+            )
+        })
+}
