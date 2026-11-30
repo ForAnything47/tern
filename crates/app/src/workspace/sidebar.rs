@@ -303,7 +303,10 @@ impl Workspace {
             if several {
                 rows.push(Row::Server(server_key.clone()));
             }
-            if !matches!(server.status, ConnectionStatus::Connected) || !server.shell.synchronized {
+            // With one server, the footer already says how its connection is.
+            let waiting =
+                !matches!(server.status, ConnectionStatus::Connected) || !server.shell.synchronized;
+            if several && waiting {
                 rows.push(Row::ServerNote(server_key.clone()));
             }
             let listing = server.shell.sidebar(&View {
@@ -358,9 +361,20 @@ impl Workspace {
             .take_while(|(a, b)| a == b)
             .count();
         if prefix != old.len() || old.len() != rows.len() {
+            // The list keeps the row at its top in view, so rows put in
+            // above it would scroll the list down. A list at its top stays
+            // there instead, as does one that was empty.
+            let top = ListOffset {
+                item_ix: 0,
+                offset_in_item: px(0.),
+            };
+            let at_top = old.is_empty() || self.sidebar.state.logical_scroll_top() == top;
             self.sidebar
                 .state
                 .splice(prefix..old.len() - suffix, rows.len() - prefix - suffix);
+            if at_top {
+                self.sidebar.state.scroll_to(top);
+            }
         }
         if std::mem::take(&mut self.sidebar.reveal_settled)
             && let Some(index) = rows.iter().position(|row| {
