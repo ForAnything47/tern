@@ -11,8 +11,9 @@ use gpui_kit::{App, Global, Window, px};
 use serde_json::json;
 use tern_client::file_links::OpenWith;
 use tern_client::panel::{ToolLayout, ToolTab};
+use tern_client::usage_limits::ProviderChoices;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prefs {
     /// Where files named in the conversation open.
     pub open_files_with: OpenWith,
@@ -33,6 +34,9 @@ pub struct Prefs {
     /// Whether the bar along the bottom of the window shows, with the
     /// providers' usage limits.
     pub status_bar: bool,
+    /// The providers the user chose to show in the status bar or hide from
+    /// it.
+    pub usage_providers: ProviderChoices,
 }
 
 impl Default for Prefs {
@@ -48,6 +52,7 @@ impl Default for Prefs {
             panel_width: PanelWidth::default(),
             panel_tools: ToolLayout::default(),
             status_bar: true,
+            usage_providers: ProviderChoices::default(),
         }
     }
 }
@@ -276,6 +281,10 @@ fn parse(text: &str) -> Prefs {
             .get("statusBar")
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(true),
+        usage_providers: ProviderChoices::from_keys(
+            strings(value.get("usageProvidersShown")),
+            strings(value.get("usageProvidersHidden")),
+        ),
     }
 }
 
@@ -291,7 +300,7 @@ fn strings(value: Option<&serde_json::Value>) -> impl Iterator<Item = &str> {
 /// `existing`, the file as it was, with `prefs` written over it. Fields tern
 /// does not know stay as they were, so a setting another version keeps there
 /// is not lost.
-fn merged(existing: Option<&str>, prefs: Prefs) -> String {
+fn merged(existing: Option<&str>, prefs: &Prefs) -> String {
     let mut object = existing
         .and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
         .and_then(|value| match value {
@@ -329,6 +338,11 @@ fn merged(existing: Option<&str>, prefs: Prefs) -> String {
             ),
         ),
         ("statusBar", json!(prefs.status_bar)),
+        ("usageProvidersShown", json!(prefs.usage_providers.shown())),
+        (
+            "usageProvidersHidden",
+            json!(prefs.usage_providers.hidden()),
+        ),
     ];
     for (name, value) in fields {
         object.insert(name.to_owned(), value);
@@ -336,7 +350,7 @@ fn merged(existing: Option<&str>, prefs: Prefs) -> String {
     serde_json::Value::Object(object).to_string()
 }
 
-fn save(prefs: Prefs) -> std::io::Result<()> {
+fn save(prefs: &Prefs) -> std::io::Result<()> {
     let path = path().ok_or_else(|| std::io::Error::other("HOME is not set"))?;
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
@@ -346,7 +360,7 @@ fn save(prefs: Prefs) -> std::io::Result<()> {
 }
 
 pub fn get(cx: &App) -> Prefs {
-    cx.try_global::<Prefs>().copied().unwrap_or_default()
+    cx.try_global::<Prefs>().cloned().unwrap_or_default()
 }
 
 /// Sets where files open, and keeps it for the next launch.
@@ -367,6 +381,12 @@ pub fn set_notifications(on: bool, cx: &mut App) {
 /// Shows or hides the status bar, and keeps it for the next launch.
 pub fn set_status_bar(on: bool, cx: &mut App) {
     update(cx, |prefs| prefs.status_bar = on);
+}
+
+/// Shows or hides a provider's usage in the status bar, and keeps it for the
+/// next launch.
+pub fn set_usage_provider(instance: &str, visible: bool, cx: &mut App) {
+    update(cx, |prefs| prefs.usage_providers.set(instance, visible));
 }
 
 /// Sets how wide the conversation grows, and keeps it for the next launch.
@@ -418,9 +438,9 @@ pub fn apply_appearance(window: Option<&mut Window>, cx: &mut App) {
 fn update(cx: &mut App, change: impl FnOnce(&mut Prefs)) {
     let mut prefs = get(cx);
     change(&mut prefs);
-    cx.set_global(prefs);
     // A setting that cannot be saved still holds until the app quits.
-    let _ = save(prefs);
+    let _ = save(&prefs);
+    cx.set_global(prefs);
 }
 
 #[cfg(test)]
@@ -502,14 +522,15 @@ mod tests {
             panel_width: PanelWidth::clamped(640.),
             panel_tools: ToolLayout::from_keys(["device"], ["explorer"]),
             status_bar: false,
+            usage_providers: ProviderChoices::from_keys(["grok"], ["codex"]),
             ..Prefs::default()
         };
-        let text = merged(Some(r#"{"future": [1], "chatWidth": "wide"}"#), prefs);
+        let text = merged(Some(r#"{"future": [1], "chatWidth": "wide"}"#), &prefs);
         let value: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(value["future"], json!([1]));
         assert_eq!(parse(&text), prefs);
         // A file that is not an object is replaced.
-        assert_eq!(parse(&merged(Some("[]"), prefs)), prefs);
-        assert_eq!(parse(&merged(None, prefs)), prefs);
+        assert_eq!(parse(&merged(Some("[]"), &prefs)), prefs);
+        assert_eq!(parse(&merged(None, &prefs)), prefs);
     }
 }
