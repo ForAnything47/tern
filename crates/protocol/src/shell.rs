@@ -174,16 +174,61 @@ pub struct ThreadShell {
     /// When the latest run ended, if it has.
     #[serde(default)]
     pub latest_run_completed_at: Option<String>,
-    /// When a user last saw the thread. `None` on a server that does not
-    /// track visits.
+    /// When a user last saw the thread: `None` on a server that does not
+    /// track visits, and `Some(None)` for a thread nobody has opened yet.
+    #[serde(default, deserialize_with = "present")]
+    pub last_visited_at: Option<Option<String>>,
+    /// When a user last sent a message in it.
     #[serde(default)]
-    pub last_visited_at: Option<String>,
+    pub latest_user_message_at: Option<String>,
+    /// How often and lately the user opened it, which ranks search results.
+    /// Stats tern cannot read are none, as upstream reads them.
+    #[serde(default, deserialize_with = "lenient_opens")]
+    pub opens: Option<ThreadOpens>,
     /// A new title the server is generating, while it is.
     #[serde(default)]
     pub title_regeneration: Option<TitleRegeneration>,
     /// How the latest title generation ended.
     #[serde(default)]
     pub last_title_regeneration: Option<LastTitleRegeneration>,
+}
+
+/// How often and lately the user opened a thread, kept by the server.
+///
+/// Ported from `OrchestrationV2ThreadOpens` in
+/// `upstream/packages/contracts/src/orchestrationV2.ts`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadOpens {
+    /// The latest counted open, in milliseconds since the epoch.
+    pub opened_at: f64,
+    /// Opens, each decayed by its age as of `opened_at`.
+    pub score: f64,
+    /// The latest palette queries that picked the thread, newest first.
+    pub picks: Vec<ThreadPick>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct ThreadPick {
+    /// Folded and cut to 32 characters.
+    pub query: String,
+    /// In milliseconds since the epoch.
+    pub at: f64,
+}
+
+/// A field that is there, even as `null`, as `Some`, so it reads apart
+/// from one left out.
+fn present<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(deserializer).map(Some)
+}
+
+fn lenient_opens<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<ThreadOpens>, D::Error> {
+    let value = Option::<Value>::deserialize(deserializer)?;
+    Ok(value.and_then(|value| serde_json::from_value(value).ok()))
 }
 
 /// A title generation under way.
