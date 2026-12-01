@@ -16,6 +16,9 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 jiff = "1"
 markdown = "1"
 gpui-kit = "0.11"
+# Pasted TIFF and BMP images become PNG, and a sent image's size is read
+# from its header.
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
@@ -23,6 +26,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tern-backend = { path = "crates/backend" }
 tern-command-output = { path = "crates/command-output" }
+tern-composer = { path = "crates/composer" }
+tern-composer-view = { path = "crates/composer-view" }
 tern-core = { path = "crates/core" }
 tern-devices = { path = "crates/devices" }
 tern-devices-view = { path = "crates/devices-view" }

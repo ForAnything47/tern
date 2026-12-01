@@ -15,11 +15,13 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use tern_command_output::{CommandOutput, Pen};
-use tern_core::composer_attachments::{Outgoing, Staged};
-use tern_core::drafts::{self, Drafts};
+use tern_composer::composer_attachments::Staged;
+use tern_composer::drafts::{self, Drafts};
+use tern_composer::relocate;
+use tern_composer_view::text as composer_text;
 use tern_core::mcp::{NoticeState, Notices};
+use tern_core::outgoing::Outgoing;
 use tern_core::questions::{self, Draft};
-use tern_core::relocate;
 use tern_core::timeline::{Detail, Tone, Work, WorkStatus};
 use tern_core::timestamps;
 use tern_core::user_message::{self, Attribution, SteerMark};
@@ -40,11 +42,11 @@ use tern_ui::l10n::{self, t};
 use tern_ui::look::{self, Lucide, Spinner};
 use tern_ui::text;
 
-pub use composer_menu::{CatalogSource, CommandCatalog};
 #[cfg(debug_assertions)]
 pub use rows::debug_mcp::{
     PROVIDER_THREAD as DEBUG_MCP_PROVIDER_THREAD, skills as debug_mcp_skills,
 };
+pub use tern_composer_view::catalog::{CatalogSource, CommandCatalog};
 
 /// The key context of the composer's text, which takes the alternate send
 /// shortcut before the text field does.
@@ -505,7 +507,7 @@ impl ThreadView {
             TextareaState::new(window, cx)
                 .auto_grow(2, 10)
                 .submit_on_enter(true)
-                .placeholder(l10n::strings(locale).composer_placeholder)
+                .placeholder(composer_text::text(locale).composer_placeholder)
         });
         // Enter sends and Shift+Enter adds a line, as in other chat clients.
         let composer_events =
@@ -553,7 +555,7 @@ impl ThreadView {
             place: None,
             suggestion: None,
             dismissed_suggestion: None,
-            placeholder: l10n::strings(locale).composer_placeholder.into(),
+            placeholder: composer_text::text(locale).composer_placeholder.into(),
             rewind_supported: true,
             restore: None,
             thread: Thread::default(),
@@ -606,7 +608,7 @@ impl ThreadView {
     /// Shows tern's text in `locale`, rebuilding what was built in another.
     pub fn relocalize(&mut self, locale: Locale, window: &mut Window, cx: &mut Context<Self>) {
         self.locale = locale;
-        let strings = l10n::strings(locale);
+        let strings = composer_text::text(locale);
         self.placeholder = strings.composer_placeholder.into();
         self.composer.update(cx, |composer, cx| {
             composer.set_placeholder(strings.composer_placeholder, window, cx)
@@ -758,7 +760,11 @@ impl Render for ThreadView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if let Some(text) = self.restore.take() {
             self.composer.update(cx, |composer, cx| {
-                composer.set_value(composer_menu::with_mention_chips(text), window, cx)
+                composer.set_value(
+                    tern_composer_view::chips::with_mention_chips(text),
+                    window,
+                    cx,
+                )
             });
         }
         self.sync_menu(window, cx);
