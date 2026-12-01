@@ -25,6 +25,7 @@ use tern_client::servers::{self, ServerKey, ServerProject, ServerThread, Servers
 use tern_client::shell::Shelves;
 use tern_client::title::{self, Outcome};
 use tern_client::undo::{self, Undos};
+use tern_client::usage_limits;
 use tern_client::visits::{Visit, VisitTracker};
 use tern_client::{
     Endpoint, Locale, Shell, archive, command, is_settled, local_server, new_thread, pairing,
@@ -77,6 +78,7 @@ mod menus;
 mod mini_player;
 pub mod model_picker;
 mod palette;
+mod presence;
 mod project_search;
 mod providers;
 mod pull_requests;
@@ -130,6 +132,8 @@ struct Server {
     provider_setup: std::collections::HashMap<String, SetupState>,
     /// The instances whose setup the backend follows.
     setup_watched: Vec<String>,
+    /// Refreshes of the server's usage limits.
+    limits_refresh: usage_limits::LimitsRefresh,
     _follow: Task<()>,
 }
 
@@ -204,8 +208,6 @@ pub struct Workspace {
     thread_view: Entity<ThreadView>,
     /// Whether the sidebar is put away, for more room.
     sidebar_hidden: bool,
-    /// Whether the active server is reading its usage limits again.
-    limits_refreshing: bool,
     /// Whether the active server is checking its providers again, from the
     /// composer's provider notice.
     providers_refreshing: bool,
@@ -288,6 +290,8 @@ pub struct Workspace {
     /// for themselves what notifications would say.
     window_active: bool,
     _window_activation: Subscription,
+    /// How the window is, which each backend reports to its server.
+    presence: presence::Watcher,
 }
 
 impl Workspace {
@@ -436,7 +440,6 @@ impl Workspace {
             stashes: stash::ThreadStashes::default(),
             thread_view,
             sidebar_hidden: false,
-            limits_refreshing: false,
             providers_refreshing: false,
             usage_card: status_bar::UsageCard::default(),
             settings: None,
@@ -483,7 +486,10 @@ impl Workspace {
                                 .iter()
                                 .any(|thread| thread.status.is_live())
                         });
-                        if working || ticks.is_multiple_of(30) {
+                        // Each second too while a provider's details show
+                        // when its limits were checked.
+                        let checking = this.usage_card.is_open();
+                        if working || checking || ticks.is_multiple_of(30) {
                             cx.notify();
                         }
                     });
@@ -498,6 +504,7 @@ impl Workspace {
             _language_changes: language_changes,
             window_active: window.is_window_active(),
             _window_activation: window_activation,
+            presence: presence::Watcher::new(window, cx),
         };
         for endpoint in saved.endpoints {
             this.follow(endpoint, cx);
@@ -618,7 +625,7 @@ impl Workspace {
             self.leave_server(cx);
         }
         let token = endpoint.bearer_token.clone();
-        let (backend, mut events) = Backend::start(endpoint);
+        let (backend, mut events) = Backend::start(endpoint, self.presence.presence.subscribe());
         let from = key.clone();
         let follow = cx.spawn(async move |this, cx| {
             // The events that wait together are applied in one update, and
@@ -656,6 +663,7 @@ impl Workspace {
                 scheduled: ScheduledState::Loading,
                 provider_setup: Default::default(),
                 setup_watched: Vec::new(),
+                limits_refresh: Default::default(),
                 _follow: follow,
             },
         );
@@ -691,7 +699,6 @@ impl Workspace {
         self.message_search = None;
         self._search_wait = None;
         self.close_files();
-        self.limits_refreshing = false;
         self.providers_refreshing = false;
         self.thread_view.update(cx, ThreadView::reset);
     }
@@ -1062,6 +1069,7 @@ impl Render for Workspace {
         v_flex()
             .key_context(CONTEXT)
             .track_focus(&self.focus_handle)
+            .child(self.presence.pointer_listener())
             .on_action(cx.listener(|this, _: &NewThread, _, cx| this.new_thread_here(cx)))
             .on_action(cx.listener(|this, _: &file_panel::CopyFilePath, _, cx| {
                 this.file_action(FileAction::CopyPath, cx)
