@@ -27,8 +27,8 @@ use tern_client::undo::{self, Undos};
 use tern_client::usage_limits;
 use tern_client::visits::{Visit, VisitTracker};
 use tern_client::{
-    Endpoint, Locale, Shell, archive, command, is_settled, local_server, new_thread, pairing,
-    pin_order, project,
+    Endpoint, Shell, archive, command, is_settled, local_server, new_thread, pairing, pin_order,
+    project,
 };
 use tern_client::{folders, search, snooze};
 use tern_git::changes::Scope;
@@ -42,6 +42,7 @@ use tern_protocol::server::{OptionDescriptor, OptionKind};
 use tern_protocol::server::{ServerConfig, ServerSettings, SettingsPatch};
 use tern_protocol::shell::ThreadShell;
 use tern_protocol::shell::{ArchivedShellSnapshot, ModelSelection};
+use tern_text::Locale;
 
 use crate::changes_panel::{ChangesEvent, ChangesPanel};
 use crate::device_panel::{DeviceInput, DevicePanel};
@@ -63,6 +64,7 @@ use crate::{notifications, prefs, saved};
 use tern_backend::{Backend, ConnectionStatus, Event};
 use tern_ui::l10n::{self, t};
 use tern_ui::look::{self, Lucide, Spinner};
+use tern_ui::text;
 
 mod accounts;
 mod archive_page;
@@ -322,7 +324,7 @@ pub struct Workspace {
 
 impl Workspace {
     pub fn new(saved: saved::Saved, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let locale = l10n::locale(cx);
+        let locale = text::locale(cx);
         let strings = l10n::strings(locale);
         let pair_server =
             cx.new(|cx| InputState::new(window, cx).placeholder(strings.server_placeholder));
@@ -618,7 +620,7 @@ impl Workspace {
 
     /// Redraws in the language the setting names, when it changed.
     fn relocalize(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let locale = l10n::locale(cx);
+        let locale = text::locale(cx);
         if locale == self.locale {
             return;
         }

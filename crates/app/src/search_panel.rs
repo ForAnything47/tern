@@ -15,7 +15,6 @@ use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use tern_client::Locale;
 use tern_client::project_search::{
     DEBOUNCE_MS, Failure, Options, Query, Received, Results, Row, SCAN_RETRY_MS, Search, Status,
     Step, Ticket,
@@ -23,9 +22,11 @@ use tern_client::project_search::{
 use tern_protocol::project::{
     SEARCH_CONTENTS_QUERY_MAX_LENGTH, SearchContentsInput, SearchContentsResult,
 };
+use tern_text::Locale;
 
 use tern_ui::l10n::{self, t};
 use tern_ui::look::{self, Lucide};
+use tern_ui::text;
 
 /// How tall each row is, a file's or a line's, as Orca's tool rows.
 const ROW_HEIGHT: f32 = 26.;
@@ -66,7 +67,7 @@ pub struct SearchPanel {
 
 impl SearchPanel {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let locale = l10n::locale(cx);
+        let locale = text::locale(cx);
         let placeholder = l10n::strings(locale).search_files_placeholder;
         let query = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         let query_changes = cx.subscribe(&query, |this, _, event: &InputEvent, cx| match event {
@@ -263,7 +264,7 @@ impl SearchPanel {
     }
 
     fn relocalize(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let locale = l10n::locale(cx);
+        let locale = text::locale(cx);
         if locale != self.locale {
             self.locale = locale;
             let placeholder = l10n::strings(locale).search_files_placeholder;

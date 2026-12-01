@@ -1313,7 +1313,7 @@ pub(super) fn render_row(
                     Some(since) => (t.working_for)(&work_log::working_for(
                         since,
                         jiff::Timestamp::now(),
-                        l10n::locale(cx),
+                        text::locale(cx),
                     ))
                     .into(),
                     None => t.working.into(),
@@ -2117,9 +2117,9 @@ pub(super) mod debug_mcp {
     use std::sync::LazyLock;
 
     use serde_json::json;
-    use tern_client::Locale;
     use tern_client::timeline::{self, Entry};
     use tern_protocol::thread::ProjectedTurnItem;
+    use tern_text::Locale;
 
     /// The provider thread the made-up notice names, which the sign-in
     /// answers for itself.

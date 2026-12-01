@@ -23,7 +23,7 @@ use tern_client::timeline::{Detail, Tone, Work, WorkStatus};
 use tern_client::timestamps;
 use tern_client::user_message::{self, Attribution, SteerMark};
 use tern_client::work_log::{self, Action};
-use tern_client::{Author, Locale, Thread, command};
+use tern_client::{Author, Thread, command};
 use tern_git::changes::{self, TurnChanges};
 use tern_protocol::command::Command;
 use tern_protocol::ids::{RunId, RuntimeRequestId, ScheduledTaskId, ThreadId, TurnItemId};
@@ -33,10 +33,12 @@ use tern_protocol::thread::{
     ThreadStreamItem, TurnItem, UserInputQuestion,
 };
 use tern_terminal::terminal::{CommandOutput, Pen};
+use tern_text::Locale;
 
 use crate::prefs::{self, ChatWidth, Prefs, TextSize};
 use tern_ui::l10n::{self, t};
 use tern_ui::look::{self, Lucide, Spinner};
+use tern_ui::text;
 
 pub use composer_menu::{CatalogSource, CommandCatalog};
 #[cfg(debug_assertions)]
@@ -498,7 +500,7 @@ impl ThreadView {
     }
 
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let locale = l10n::locale(cx);
+        let locale = text::locale(cx);
         let composer = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(2, 10)
