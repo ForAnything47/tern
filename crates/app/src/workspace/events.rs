@@ -24,15 +24,15 @@ impl Workspace {
                     .map(|(_, name)| name)
                     .unwrap_or_default();
                 self.drop_server(from, cx);
-                let t = t(cx);
+                let t = servers_text(cx);
                 if self.servers.is_empty() {
-                    self.pair_error = Some(t.session_rejected.into());
+                    self.connect_form.error = Some(t.session_rejected.into());
                 } else {
                     self.notice = Some((t.server_session_rejected)(&name).into());
                 }
                 // This Mac's server can be paired with again on its own.
                 if local_server::is_loopback(from.origin()) {
-                    self.relook_local(cx);
+                    tern_servers_view::local::relook_local(self, cx);
                 }
                 cx.notify();
                 return;

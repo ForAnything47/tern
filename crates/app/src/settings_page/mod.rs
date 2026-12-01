@@ -417,26 +417,6 @@ enum T3Check {
     NotFound,
 }
 
-/// Lets the user pick the `t3` CLI, and keeps their choice.
-pub fn choose_t3_cli(cx: &mut App) {
-    let paths = cx.prompt_for_paths(PathPromptOptions {
-        files: true,
-        directories: false,
-        multiple: false,
-        prompt: Some(t(cx).t3_choose_prompt.into()),
-    });
-    cx.spawn(async move |cx| {
-        let Ok(Ok(Some(paths))) = paths.await else {
-            return;
-        };
-        if let Some(path) = paths.first() {
-            let path = path.to_string_lossy().into_owned();
-            cx.update(|cx| prefs::set_t3_cli(Some(path), cx));
-        }
-    })
-    .detach();
-}
-
 /// Asks for the `git` CLI to run, and keeps the one chosen.
 pub fn choose_git_cli(cx: &mut App) {
     let paths = cx.prompt_for_paths(PathPromptOptions {
@@ -681,14 +661,14 @@ impl SettingsPage {
         self.t3_check = T3Check::Checking;
         let check = cx.background_spawn(async move {
             let path = match chosen {
-                Some(chosen) => crate::local_server::chosen_path(&chosen),
-                None => crate::local_server::locate_cli(None),
+                Some(chosen) => tern_servers::cli::chosen_path(&chosen),
+                None => tern_servers::cli::locate_cli(None),
             };
             let Some(path) = path else {
                 return T3Check::NotFound;
             };
             let shown = path.to_string_lossy().into_owned();
-            match crate::local_server::check(&path) {
+            match tern_servers::cli::check(&path) {
                 Ok(version) => T3Check::Found(shown, version),
                 Err(error) => T3Check::Failed(shown, error),
             }
@@ -729,7 +709,7 @@ impl SettingsPage {
                 help: t.setting_t3_cli_help,
                 input: &self.t3_path,
                 chosen: prefs::get(cx).t3_cli.is_some(),
-                choose: choose_t3_cli,
+                choose: tern_servers_view::local::choose_cli,
                 reset: |cx| prefs::set_t3_cli(None, cx),
                 status,
             },
