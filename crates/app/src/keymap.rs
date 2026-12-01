@@ -13,6 +13,9 @@ use tern_core::keymap::{self, Command, Overrides};
 
 use crate::prefs;
 use crate::*;
+use tern_terminal_view::{
+    CloseTerminal, NewTerminal, NextTerminal, PreviousTerminal, ToggleTerminal,
+};
 use tern_text::Locale;
 use tern_ui::l10n::Strings;
 
@@ -27,13 +30,13 @@ pub enum Group {
 }
 
 impl Group {
-    pub fn title(self, t: &Strings) -> &'static str {
+    pub fn title(self, t: &Strings, locale: Locale) -> &'static str {
         match self {
             Group::General => t.shortcut_group_general,
             Group::Threads => t.shortcut_group_threads,
             Group::Composer => t.shortcut_group_composer,
             Group::View => t.shortcut_group_view,
-            Group::Terminal => t.shortcut_group_terminal,
+            Group::Terminal => tern_terminal_view::text::text(locale).shortcut_group_terminal,
         }
     }
 }
@@ -419,7 +422,7 @@ pub static SHORTCUTS: [Shortcut; 60] = [
         Some("cmd-j"),
         None,
         ToggleTerminal,
-        |t| t.toggle_terminal
+        |locale l| tern_terminal_view::text::text(l).toggle_terminal
     ),
     shortcut!(View, "statusBar.toggle", None, None, ToggleStatusBar, |t| t
         .show_status_bar),
@@ -510,33 +513,33 @@ pub static SHORTCUTS: [Shortcut; 60] = [
         Terminal,
         "terminal.new",
         Some("cmd-t"),
-        Some(terminal_view::CONTEXT),
+        Some(tern_terminal_view::CONTEXT),
         NewTerminal,
-        |t| t.new_terminal
+        |locale l| tern_terminal_view::text::text(l).new_terminal
     ),
     shortcut!(
         Terminal,
         "terminal.close",
         Some("cmd-w"),
-        Some(terminal_view::CONTEXT),
+        Some(tern_terminal_view::CONTEXT),
         CloseTerminal,
-        |t| t.close_terminal
+        |locale l| tern_terminal_view::text::text(l).close_terminal
     ),
     shortcut!(
         Terminal,
         "terminal.next",
         Some("ctrl-tab"),
-        Some(terminal_view::CONTEXT),
+        Some(tern_terminal_view::CONTEXT),
         NextTerminal,
-        |t| t.next_terminal
+        |locale l| tern_terminal_view::text::text(l).next_terminal
     ),
     shortcut!(
         Terminal,
         "terminal.previous",
         Some("ctrl-shift-tab"),
-        Some(terminal_view::CONTEXT),
+        Some(tern_terminal_view::CONTEXT),
         PreviousTerminal,
-        |t| t.previous_terminal
+        |locale l| tern_terminal_view::text::text(l).previous_terminal
     ),
 ];
 

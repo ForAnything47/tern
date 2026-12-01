@@ -13,14 +13,16 @@ feature = "terminal"
 part = "logic"
 
 [features]
-# The GPUI views. Off by default, so the crate's tests link without GPUI.
-view = ["dep:gpui-kit"]
+# Fakes of a terminal the server runs, for other crates' tests and examples.
+testing = []
 
 [dependencies]
 alacritty_terminal.workspace = true
-gpui-kit = { workspace = true, optional = true }
+serde_json.workspace = true
+tern-backend.workspace = true
 tern-core.workspace = true
 tern-protocol.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true

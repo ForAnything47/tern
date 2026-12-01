@@ -15,7 +15,7 @@ use tern_providers::claude_switch::{
 
 use super::*;
 use crate::claude_accounts::{self as store, AccountError, Cli};
-use crate::terminal_view::{TerminalEvent, TerminalView};
+use tern_terminal_view::{TerminalEvent, TerminalView};
 
 /// How long tern waits after the CLI names the new account before keeping
 /// it, so the CLI has written its credential as well as `.claude.json`.
@@ -486,9 +486,11 @@ impl Workspace {
             return;
         };
         if let Some(server) = self.servers.get(&terminal.server) {
-            server
-                .backend
-                .close_terminal(ThreadId(add::TERMINAL_THREAD.to_owned()), terminal.id);
+            tern_terminal::server::close(
+                &server.backend,
+                ThreadId(add::TERMINAL_THREAD.to_owned()),
+                terminal.id,
+            );
         }
     }
 
