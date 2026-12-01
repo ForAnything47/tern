@@ -43,6 +43,7 @@ pub use rows::debug_mcp::{
 };
 
 mod attach;
+mod code_block;
 mod composer;
 mod composer_menu;
 mod menus;
@@ -76,6 +77,9 @@ enum Row {
         time: Option<SharedString>,
         /// For a user message a schedule sent, its task.
         scheduled_task: Option<ScheduledTaskId>,
+        /// For an answer, whether it closes its response, the only answer
+        /// that shows its actions and time.
+        closing: bool,
     },
     Plan {
         id: SharedString,
