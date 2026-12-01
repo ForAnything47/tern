@@ -84,6 +84,12 @@ pub struct ChangesPanel {
     _indexing: Option<Task<()>>,
 }
 
+impl Default for ChangesPanel {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ChangesPanel {
     pub fn new() -> Self {
         Self {

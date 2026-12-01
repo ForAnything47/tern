@@ -6,6 +6,8 @@
 //! The tab runs the `docker` CLI through [`tern_docker::cli`], so it shows what
 //! the agents' own `docker` commands see.
 
+pub mod prefs;
+
 use std::collections::HashSet;
 use std::time::Duration;
 
@@ -21,8 +23,8 @@ use tern_docker::{
     Status,
 };
 
-use crate::{prefs, pull_request_panel};
 use tern_docker::cli::{Docker, Event, Status as CliStatus, Target};
+use tern_git_view::pull_request_panel;
 use tern_ui::l10n::{Strings, t};
 use tern_ui::look::{self, Spinner};
 
@@ -887,7 +889,7 @@ fn log_line(line: &tern_terminal::terminal::Line, background: Hsla, cx: &App) ->
         text.push_str(&run.text.replace('\t', " "));
         spans.push((run.text.len(), run.pen));
     }
-    let highlights = tern_terminal::command_output::highlights(spans, background, cx);
+    let highlights = tern_terminal_view::command_output::highlights(spans, background, cx);
     div()
         .px_3()
         .font_family(theme.mono_font_family.clone())

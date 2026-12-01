@@ -7085,28 +7085,25 @@ name = "tern"
 version = "0.0.0"
 dependencies = [
  "block2 0.6.2",
- "dispatch2",
  "gpui-kit",
  "image",
  "jiff",
  "objc2 0.6.5",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-core-media",
- "objc2-core-video",
  "objc2-foundation 0.3.2",
- "objc2-screen-capture-kit",
  "objc2-user-notifications",
- "raw-window-handle",
  "security-framework",
  "serde_json",
  "tern-backend",
  "tern-client",
  "tern-devices",
+ "tern-devices-view",
  "tern-docker",
+ "tern-docker-view",
  "tern-git",
+ "tern-git-view",
  "tern-protocol",
  "tern-terminal",
+ "tern-terminal-view",
  "tern-ui",
  "tokio",
  "ureq",
@@ -7164,6 +7161,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "tern-devices-view"
+version = "0.0.0"
+dependencies = [
+ "block2 0.6.2",
+ "dispatch2",
+ "gpui-kit",
+ "image",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-core-media",
+ "objc2-core-video",
+ "objc2-foundation 0.3.2",
+ "objc2-screen-capture-kit",
+ "raw-window-handle",
+ "serde_json",
+ "tern-backend",
+ "tern-devices",
+ "tern-protocol",
+ "tern-ui",
+ "tokio",
+]
+
+[[package]]
 name = "tern-docker"
 version = "0.0.0"
 dependencies = [
@@ -7178,6 +7199,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "tern-docker-view"
+version = "0.0.0"
+dependencies = [
+ "gpui-kit",
+ "jiff",
+ "tern-docker",
+ "tern-git-view",
+ "tern-terminal",
+ "tern-terminal-view",
+ "tern-ui",
+]
+
+[[package]]
 name = "tern-git"
 version = "0.0.0"
 dependencies = [
@@ -7186,6 +7220,18 @@ dependencies = [
  "tern-client",
  "tern-protocol",
  "uuid",
+]
+
+[[package]]
+name = "tern-git-view"
+version = "0.0.0"
+dependencies = [
+ "gpui-kit",
+ "serde_json",
+ "tern-client",
+ "tern-git",
+ "tern-protocol",
+ "tern-ui",
 ]
 
 [[package]]
@@ -7227,9 +7273,19 @@ name = "tern-terminal"
 version = "0.0.0"
 dependencies = [
  "alacritty_terminal",
- "gpui-kit",
  "tern-protocol",
  "unicode-width",
+]
+
+[[package]]
+name = "tern-terminal-view"
+version = "0.0.0"
+dependencies = [
+ "gpui-kit",
+ "tern-backend",
+ "tern-protocol",
+ "tern-terminal",
+ "tern-ui",
 ]
 
 [[package]]

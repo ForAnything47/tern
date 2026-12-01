@@ -6,10 +6,10 @@ use tern_devices::{self as devices, DeviceKey};
 use tern_protocol::device::{DeviceCloseInput, DeviceServiceState};
 
 use super::*;
-use crate::device_list::{DeviceList, DeviceListEvent};
-use crate::device_panel::ShowDevices;
-use crate::device_setup::{DeviceSetup, SetupDone};
 use tern_backend::{DeviceCall, Watch};
+use tern_devices_view::device_list::{DeviceList, DeviceListEvent};
+use tern_devices_view::device_panel::ShowDevices;
+use tern_devices_view::device_setup::{DeviceSetup, SetupDone};
 
 /// The width of the setup, as upstream's wizard (`max-w-xl`).
 const SETUP_WIDTH: f32 = 576.;
@@ -114,7 +114,7 @@ impl Workspace {
                     .disabled(!footer.back_enabled)
                     .on_click(move |_, _, cx| back.update(cx, |setup, cx| setup.back(cx)))
             };
-            let last = footer.step + 1 == crate::device_setup::STEPS;
+            let last = footer.step + 1 == tern_devices_view::device_setup::STEPS;
             let action = Button::new("device-setup-next")
                 .primary()
                 .label(match (last, footer.saving) {
@@ -193,16 +193,22 @@ impl Workspace {
                     backend.device_input(message.clone());
                 }
             });
-            let float = cx.subscribe(&panel, |this, panel, _: &crate::place::Float, cx| {
-                if let Some(source) = this.device_source(&panel) {
-                    this.float(source, cx);
-                }
-            });
-            let open = cx.subscribe(&panel, |this, panel, _: &crate::place::OpenWindow, cx| {
-                if let Some(source) = this.device_source(&panel) {
-                    this.toggle_window(source, cx);
-                }
-            });
+            let float = cx.subscribe(
+                &panel,
+                |this, panel, _: &tern_devices_view::place::Float, cx| {
+                    if let Some(source) = this.device_source(&panel) {
+                        this.float(source, cx);
+                    }
+                },
+            );
+            let open = cx.subscribe(
+                &panel,
+                |this, panel, _: &tern_devices_view::place::OpenWindow, cx| {
+                    if let Some(source) = this.device_source(&panel) {
+                        this.toggle_window(source, cx);
+                    }
+                },
+            );
             let list = cx.subscribe(&panel, |this, _, _: &ShowDevices, cx| {
                 // The device stays open on the server, and the list offers
                 // to open it again.

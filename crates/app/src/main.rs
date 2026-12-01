@@ -1,42 +1,27 @@
-mod changes_panel;
 mod claude_accounts;
-#[cfg(target_os = "macos")]
-mod device_art;
-mod device_list;
-mod device_panel;
-mod device_setup;
-mod docker_panel;
 mod file_panel;
 mod keymap;
 mod local_server;
-#[cfg(all(target_os = "macos", debug_assertions))]
-mod mac_app;
-#[cfg(all(target_os = "macos", debug_assertions))]
-mod mac_app_panel;
 mod mutes;
 mod notifications;
 mod perf;
-mod place;
-#[cfg(target_os = "macos")]
-mod pop_out;
 mod prefs;
 mod provider_settings;
-mod pull_request_panel;
 mod saved;
 mod scheduled_tasks;
 mod search_panel;
 mod settings_page;
-mod terminal_view;
 mod thread_view;
 #[cfg(target_os = "macos")]
 mod user_notifications;
 mod window_state;
 mod workspace;
-mod xcode;
 
 use gpui_kit::*;
 use tern_client::Endpoint;
 use tern_client::file_links::OpenWith;
+use tern_devices_view::SetUpDevices;
+use tern_git_view::CopyPullRequestNumber;
 use tern_ui::l10n;
 
 use crate::prefs::{Appearance, Language, Prefs};
@@ -85,8 +70,6 @@ gpui_kit::actions!(
         /// Shows the server's devices beside the thread, or hides them. A
         /// server whose devices are not set up opens the setup first.
         ToggleDevices,
-        /// Opens the setup of the server's devices.
-        SetUpDevices,
         /// Shows the stashes of the thread's folder beside it, or hides them.
         ToggleSourceControl,
         /// Shows the terminals of the thread on screen under the
@@ -102,8 +85,6 @@ gpui_kit::actions!(
         PreviousTerminal,
         /// Asks for a message, then stashes the thread's working changes.
         StashChanges,
-        /// Copies the number of the thread's pull request.
-        CopyPullRequestNumber,
         /// Checks a pull request out and opens a new thread on it.
         OpenPullRequestInNewThread,
         /// Pins the thread on screen, or unpins it.
@@ -426,7 +407,7 @@ fn main() {
             });
             cx.on_action(|_: &NewScheduledTask, cx| cx.defer(|cx| open_scheduled_tasks(true, cx)));
             prefs::install(prefs::load(), cx);
-            terminal_view::init(cx);
+            tern_terminal_view::init(cx);
             thread_view::init(cx);
             workspace::model_picker::init(cx);
             keymap::apply(cx);

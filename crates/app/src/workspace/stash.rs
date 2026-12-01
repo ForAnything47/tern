@@ -221,7 +221,7 @@ impl Workspace {
         };
         let label = (t(cx).stash_scope)(&stash_title(picked, cx));
         let oid = picked.oid.clone();
-        let actions: crate::changes_panel::StashActions = {
+        let actions: tern_git_view::changes_panel::StashActions = {
             let (workspace, picked) = (cx.weak_entity(), picked.clone());
             std::rc::Rc::new(move |action, window, cx| {
                 let _ = workspace.update(cx, |this, cx| {

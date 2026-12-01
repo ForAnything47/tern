@@ -12,7 +12,7 @@ use tern_terminal::{Label, Sessions, Toggled};
 
 use super::right_panel::NoDragImage;
 use super::*;
-use crate::terminal_view::{TerminalEvent, TerminalView};
+use tern_terminal_view::{TerminalEvent, TerminalView};
 
 /// What a drag on the drawer's top edge carries.
 pub(super) struct TerminalResize;

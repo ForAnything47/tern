@@ -761,9 +761,20 @@ fn update(cx: &mut App, change: impl FnOnce(&mut Prefs)) {
     install(prefs, cx);
 }
 
-/// Holds `prefs` for the app, and tells its text which language they choose.
+/// Holds `prefs` for the app, and hands the text and the feature views the
+/// settings they read.
 pub fn install(prefs: Prefs, cx: &mut App) {
     cx.set_global(l10n::ChosenLocale(prefs.language.locale()));
+    cx.set_global(tern_devices_view::prefs::Prefs {
+        device_frame: prefs.device_frame,
+        xcode_path: prefs.xcode_path.clone(),
+        save_device_frame: set_device_frame,
+        save_xcode_path: set_xcode_path,
+    });
+    cx.set_global(tern_docker_view::prefs::Prefs {
+        docker_cli: prefs.docker_cli.clone(),
+        save_docker_cli: set_docker_cli,
+    });
     cx.set_global(prefs);
 }
 

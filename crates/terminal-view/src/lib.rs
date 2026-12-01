@@ -1,9 +1,13 @@
-//! One terminal's screen: the grid the emulator keeps, drawn cell by cell in
-//! the theme's monospaced font, with the keyboard, the mouse and the input
-//! method going to the shell the server runs.
+//! The terminal views: the thread's terminals and command output in color.
+//!
+//! The crate root is one terminal's screen: the grid the emulator keeps,
+//! drawn cell by cell in the theme's monospaced font, with the keyboard, the
+//! mouse and the input method going to the shell the server runs.
 //!
 //! Only the visible rows are drawn, and the emulator makes them again only
 //! after a change, so a program that prints fast costs one frame a batch.
+
+pub mod command_output;
 
 use std::ops::Range;
 

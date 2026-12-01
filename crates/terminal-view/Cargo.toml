@@ -1,0 +1,17 @@
+[package]
+name = "tern-terminal-view"
+description = "The terminal views: a thread's terminals and command output in color"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gpui-kit.workspace = true
+tern-backend.workspace = true
+tern-protocol.workspace = true
+tern-terminal.workspace = true
+tern-ui.workspace = true
+
+[lints]
+workspace = true

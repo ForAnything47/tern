@@ -14,7 +14,7 @@ use tern_protocol::pull_request::{
 use tern_protocol::shell::ProjectShell;
 
 use super::*;
-use crate::pull_request_panel::{self, PullRequestEvent, PullRequestPanel};
+use tern_git_view::pull_request_panel::{self, PullRequestEvent, PullRequestPanel};
 
 /// How long typing rests before the dialog looks the reference up, as
 /// upstream waits.

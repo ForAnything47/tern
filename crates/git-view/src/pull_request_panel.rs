@@ -62,6 +62,12 @@ pub struct PullRequestPanel {
     checks: Checks,
 }
 
+impl Default for PullRequestPanel {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl PullRequestPanel {
     pub fn new() -> Self {
         Self {

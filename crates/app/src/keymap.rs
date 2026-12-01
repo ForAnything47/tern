@@ -491,7 +491,7 @@ pub static SHORTCUTS: [Shortcut; 60] = [
         Terminal,
         "terminal.new",
         Some("cmd-t"),
-        Some(terminal_view::CONTEXT),
+        Some(tern_terminal_view::CONTEXT),
         NewTerminal,
         |t| t.new_terminal
     ),
@@ -499,7 +499,7 @@ pub static SHORTCUTS: [Shortcut; 60] = [
         Terminal,
         "terminal.close",
         Some("cmd-w"),
-        Some(terminal_view::CONTEXT),
+        Some(tern_terminal_view::CONTEXT),
         CloseTerminal,
         |t| t.close_terminal
     ),
@@ -507,7 +507,7 @@ pub static SHORTCUTS: [Shortcut; 60] = [
         Terminal,
         "terminal.next",
         Some("ctrl-tab"),
-        Some(terminal_view::CONTEXT),
+        Some(tern_terminal_view::CONTEXT),
         NextTerminal,
         |t| t.next_terminal
     ),
@@ -515,7 +515,7 @@ pub static SHORTCUTS: [Shortcut; 60] = [
         Terminal,
         "terminal.previous",
         Some("ctrl-shift-tab"),
-        Some(terminal_view::CONTEXT),
+        Some(tern_terminal_view::CONTEXT),
         PreviousTerminal,
         |t| t.previous_terminal
     ),
