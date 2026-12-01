@@ -7170,9 +7170,11 @@ dependencies = [
  "jiff",
  "serde",
  "serde_json",
+ "tern-client",
  "tern-git",
  "tern-protocol",
  "tern-terminal",
+ "tokio",
 ]
 
 [[package]]

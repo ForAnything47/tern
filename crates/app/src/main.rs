@@ -5,10 +5,8 @@ mod device_art;
 mod device_list;
 mod device_panel;
 mod device_setup;
-mod docker;
 mod docker_panel;
 mod file_panel;
-mod git_cli;
 mod keymap;
 mod local_server;
 #[cfg(all(target_os = "macos", debug_assertions))]

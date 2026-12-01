@@ -4,6 +4,7 @@
 
 pub mod branches;
 pub mod changes;
+pub mod cli;
 pub mod diff;
 pub mod git_actions;
 pub mod pull_request;

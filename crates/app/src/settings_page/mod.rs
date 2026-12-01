@@ -443,7 +443,7 @@ enum GitCheck {
     Checking,
     /// Its path and version.
     Found(String, String),
-    Failed(String, crate::docker::CheckError),
+    Failed(String, tern_client::cli::CheckError),
     /// Nothing chosen, and nothing found automatically.
     NotFound,
 }
@@ -452,7 +452,7 @@ enum GitCheck {
 enum DockerCheck {
     Checking,
     Found(String, Version),
-    Failed(String, crate::docker::CheckError),
+    Failed(String, tern_client::cli::CheckError),
     /// Nothing chosen, and nothing found automatically.
     NotFound,
 }
@@ -730,14 +730,14 @@ impl SettingsPage {
         self.git_check = GitCheck::Checking;
         let check = cx.background_spawn(async move {
             let path = match chosen {
-                Some(chosen) => crate::git_cli::chosen_path(&chosen),
-                None => crate::git_cli::locate(None),
+                Some(chosen) => tern_git::cli::chosen_path(&chosen),
+                None => tern_git::cli::locate(None),
             };
             let Some(path) = path else {
                 return GitCheck::NotFound;
             };
             let shown = path.to_string_lossy().into_owned();
-            match crate::git_cli::check(&path) {
+            match tern_git::cli::check(&path) {
                 Ok(version) => GitCheck::Found(shown, version),
                 Err(error) => GitCheck::Failed(shown, error),
             }
@@ -763,9 +763,9 @@ impl SettingsPage {
             ),
             GitCheck::Failed(path, error) => {
                 let error = match error {
-                    crate::docker::CheckError::Missing => t.docker_cli_missing,
-                    crate::docker::CheckError::NotExecutable => t.docker_cli_not_executable,
-                    crate::docker::CheckError::Failed(error) => error.as_str(),
+                    tern_client::cli::CheckError::Missing => t.docker_cli_missing,
+                    tern_client::cli::CheckError::NotExecutable => t.docker_cli_not_executable,
+                    tern_client::cli::CheckError::Failed(error) => error.as_str(),
                 };
                 ((t.docker_cli_failed)(path, error).into(), theme.danger)
             }
@@ -810,13 +810,13 @@ impl SettingsPage {
                         .into_iter()
                         .next()
                 }
-                None => crate::docker::locate(None),
+                None => tern_docker::cli::locate(None),
             };
             let Some(path) = path else {
                 return DockerCheck::NotFound;
             };
             let shown = path.to_string_lossy().into_owned();
-            match crate::docker::check(&path) {
+            match tern_docker::cli::check(&path) {
                 Ok(version) => DockerCheck::Found(shown, version),
                 Err(error) => DockerCheck::Failed(shown, error),
             }
@@ -843,9 +843,9 @@ impl SettingsPage {
             ),
             DockerCheck::Failed(path, error) => {
                 let error = match error {
-                    crate::docker::CheckError::Missing => t.docker_cli_missing,
-                    crate::docker::CheckError::NotExecutable => t.docker_cli_not_executable,
-                    crate::docker::CheckError::Failed(error) => error.as_str(),
+                    tern_client::cli::CheckError::Missing => t.docker_cli_missing,
+                    tern_client::cli::CheckError::NotExecutable => t.docker_cli_not_executable,
+                    tern_client::cli::CheckError::Failed(error) => error.as_str(),
                 };
                 ((t.docker_cli_failed)(path, error).into(), theme.danger)
             }

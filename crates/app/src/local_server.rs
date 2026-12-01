@@ -19,7 +19,7 @@ use tern_client::Endpoint;
 use tern_client::local_server::{self, Found, Restarts};
 use tern_client::pairing::{self, PairingError, PairingTarget};
 
-use crate::docker::{error_text, is_executable};
+use tern_client::cli::{error_text, is_executable};
 
 /// How long `t3 --version` may take.
 pub const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
