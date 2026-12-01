@@ -1,7 +1,7 @@
 //! The T3 server on this Mac: finding it, pairing with it through the `t3`
 //! CLI, and running one that tern supervises.
 //!
-//! What to do and when is decided in `tern_client::local_server`. This
+//! What to do and when is decided in `tern_core::local_server`. This
 //! module runs the processes. Everything here blocks, so it runs off the UI
 //! thread.
 
@@ -15,11 +15,11 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use tern_client::Endpoint;
-use tern_client::local_server::{self, Found, Restarts};
-use tern_client::pairing::{self, PairingError, PairingTarget};
+use tern_core::Endpoint;
+use tern_core::local_server::{self, Found, Restarts};
+use tern_core::pairing::{self, PairingError, PairingTarget};
 
-use crate::docker::{error_text, is_executable};
+use tern_core::cli::{CheckError, error_text, is_executable};
 
 /// How long `t3 --version` may take.
 pub const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
@@ -59,15 +59,6 @@ pub fn chosen_path(chosen: &str) -> Option<PathBuf> {
     local_server::cli_candidates(Some(chosen), None, home.as_deref(), None)
         .into_iter()
         .next()
-}
-
-/// Why a chosen CLI cannot run.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CheckError {
-    Missing,
-    NotExecutable,
-    /// What running it said.
-    Failed(String),
 }
 
 /// Checks the CLI at `path` with `t3 --version`, and returns its version.

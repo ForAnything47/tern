@@ -11,7 +11,8 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use tern_git::pull_request::{self, CheckGroup, DisplayState, Tone};
+use tern_core::tone::Tone;
+use tern_git::pull_request::{self, CheckGroup, DisplayState};
 use tern_protocol::ids::ProjectId;
 use tern_protocol::pull_request::{
     ChecksState, PullRequestCheck, PullRequestChecks, PullRequestRef, ReviewDecision,
@@ -522,7 +523,7 @@ pub mod fake {
     use std::sync::LazyLock;
 
     use serde_json::json;
-    use tern_client::Shell;
+    use tern_core::Shell;
     use tern_protocol::pull_request::{PullRequestChecks, PullRequestRef, ThreadPullRequestLink};
     use tern_protocol::shell::ThreadShell;
 

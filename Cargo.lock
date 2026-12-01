@@ -7101,7 +7101,7 @@ dependencies = [
  "security-framework",
  "serde_json",
  "tern-backend",
- "tern-client",
+ "tern-core",
  "tern-devices",
  "tern-docker",
  "tern-git",
@@ -7124,7 +7124,7 @@ dependencies = [
  "objc2-core-video",
  "objc2-video-toolbox",
  "serde_json",
- "tern-client",
+ "tern-core",
  "tern-devices",
  "tern-protocol",
  "tern-terminal",
@@ -7134,7 +7134,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "tern-client"
+name = "tern-core"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
@@ -7151,6 +7151,7 @@ dependencies = [
  "tokio-tungstenite",
  "unicode-properties",
  "unicode-script",
+ "unicode-width",
  "ureq",
  "url",
  "uuid",
@@ -7172,9 +7173,8 @@ dependencies = [
  "jiff",
  "serde",
  "serde_json",
- "tern-git",
+ "tern-core",
  "tern-protocol",
- "tern-terminal",
 ]
 
 [[package]]
@@ -7183,7 +7183,7 @@ version = "0.0.0"
 dependencies = [
  "jiff",
  "serde_json",
- "tern-client",
+ "tern-core",
  "tern-protocol",
  "uuid",
 ]
@@ -7228,8 +7228,8 @@ version = "0.0.0"
 dependencies = [
  "alacritty_terminal",
  "gpui-kit",
+ "tern-core",
  "tern-protocol",
- "unicode-width",
 ]
 
 [[package]]
@@ -7243,7 +7243,7 @@ dependencies = [
  "gpui-kit",
  "objc2-core-foundation",
  "serde_json",
- "tern-client",
+ "tern-core",
  "tern-docker",
  "tern-git",
  "tern-protocol",
