@@ -22,28 +22,23 @@ use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 use tern_core::models::ModelChoice;
 use tern_core::modes;
-use tern_core::scheduled_tasks::{self as schedules, Draft, Kind, Preset, Unit};
 use tern_core::timestamps;
-use tern_git::branches;
 use tern_protocol::ids::{ProjectId, ScheduledTaskId};
 use tern_protocol::scheduled_task::{
     RunStatus, Schedule, ScheduledTask, ScheduledTaskList, ScheduledTaskRef,
     SetScheduledTaskEnabled, UpsertScheduledTask,
 };
 use tern_protocol::shell::ModelSelection;
+use tern_scheduled::schedule::{self as schedules, Draft, Kind, Preset, Unit};
 
-use crate::workspace::{self, ScheduledState, ScheduledTasksShown, TaskChoices};
-use tern_backend::ScheduledTaskCall;
-use tern_ui::l10n::{ScheduledStrings, t};
+use crate::host::{self, ScheduledState, ScheduledTasksShown, TaskChoices};
+use crate::text::t;
+use tern_scheduled::server::ScheduledTaskCall;
 use tern_ui::look::{self, Lucide};
 use tern_ui::text;
 
 /// How many coming runs the form lists.
 const PREVIEW_RUNS: usize = 3;
-
-fn st(cx: &App) -> &'static ScheduledStrings {
-    &t(cx).scheduled
-}
 
 /// The zone the server runs fixed times in, when it said and tern knows it.
 fn server_zone(list: &ScheduledTaskList) -> Option<TimeZone> {
@@ -111,19 +106,17 @@ impl ScheduledTasksView {
 
     /// Sends `call` for `task`, and shows why it failed if it does.
     fn send(&mut self, task: ScheduledTaskId, call: ScheduledTaskCall, cx: &mut Context<Self>) {
-        let Some(answer) = workspace::call_scheduled(call, cx) else {
+        let Some(answer) = host::call_scheduled(call, cx) else {
             return;
         };
         self.error = None;
         self.busy.insert(task.clone());
         cx.spawn(async move |this, cx| {
-            let result = answer
-                .await
-                .unwrap_or_else(|_| Err("the connection closed".to_owned()));
+            let result = answer.await;
             let _ = this.update(cx, |this, cx| {
                 this.busy.remove(&task);
                 if let Err(error) = result {
-                    this.error = Some((st(cx).action_failed)(&error).into());
+                    this.error = Some((t(cx).action_failed)(&error).into());
                 }
                 cx.notify();
             });
@@ -143,9 +136,9 @@ impl ScheduledTasksView {
         window.open_alert_dialog(cx, move |alert, _, cx| {
             let (id, view, t) = (id.clone(), view.clone(), t(cx));
             tern_ui::surfaces::alert(alert, cx)
-                .title(t.scheduled.delete_title)
-                .description((t.scheduled.delete_body)(&title))
-                .ok_text(t.delete)
+                .title(t.delete_title)
+                .description((t.delete_body)(&title))
+                .ok_text(t.delete_button)
                 .cancel_text(t.cancel)
                 .ok_variant(ButtonVariant::Danger)
                 .show_cancel(true)
@@ -166,7 +159,7 @@ impl ScheduledTasksView {
         now: Timestamp,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let st = st(cx);
+        let st = t(cx);
         let locale = text::locale(cx);
         let local = TimeZone::system();
         let theme = cx.theme();
@@ -206,7 +199,7 @@ impl ScheduledTasksView {
             Schedule::Interval { .. } | Schedule::FixedTime { .. } | Schedule::Once { .. }
         );
         let runnable = task.schedule != Schedule::Webhook;
-        let latest = workspace::latest_run_thread(task, cx);
+        let latest = host::latest_run_thread(task, cx);
         let view = cx.weak_entity();
         let menu_task = task.clone();
         let menu = Button::new(SharedString::from(format!("task-menu-{}", task.id)))
@@ -216,7 +209,7 @@ impl ScheduledTasksView {
             .tooltip(st.actions)
             .disabled(busy)
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
-                let st = &t(cx).scheduled;
+                let st = t(cx);
                 let item = |label: &'static str, icon: Icon| PopupMenuItem::new(label).icon(icon);
                 let on = |action: fn(
                     &mut ScheduledTasksView,
@@ -253,7 +246,7 @@ impl ScheduledTasksView {
                         .disabled(open.is_none())
                         .on_click(move |_, window, cx| {
                             if let Some(thread) = open.clone() {
-                                workspace::open_thread(thread, window, cx);
+                                host::open_thread(thread, window, cx);
                             }
                         }),
                 )
@@ -344,12 +337,12 @@ impl ScheduledTasksView {
 
 impl Render for ScheduledTasksView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let st = st(cx);
+        let st = t(cx);
         let theme = cx.theme();
         let state = cx
             .try_global::<ScheduledTasksShown>()
             .and_then(|shown| shown.0.clone());
-        let connected = workspace::task_choices(cx).connected;
+        let connected = host::task_choices(cx).connected;
         let now = Timestamp::now();
         let new_task = Button::new("new-scheduled-task")
             .primary()
@@ -477,7 +470,7 @@ impl TaskForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let st = st(cx);
+        let st = t(cx);
         let local = TimeZone::system();
         let now = Timestamp::now();
         let mut draft = task.as_ref().map_or_else(
@@ -528,7 +521,7 @@ impl TaskForm {
                 cx.notify();
             }
         }));
-        let choices = workspace::task_choices(cx);
+        let choices = host::task_choices(cx);
         let project = task
             .as_ref()
             .map(|task| task.project_id.clone())
@@ -595,7 +588,7 @@ impl TaskForm {
         let Some(project) = project else {
             return;
         };
-        let choices = workspace::task_choices(cx);
+        let choices = host::task_choices(cx);
         let Some(root) = choices
             .projects
             .iter()
@@ -604,18 +597,12 @@ impl TaskForm {
         else {
             return;
         };
-        let Some(answer) = workspace::find_refs(root, cx) else {
+        let Some(answer) = host::find_base(root, cx) else {
             return;
         };
         self._refs = Some(cx.spawn(async move |this, cx| {
-            let found = answer.await.ok().and_then(Result::ok);
+            let (base, is_repo) = answer.await;
             let _ = this.update(cx, |this, cx| {
-                let refs = found.map(branches::Refs::from);
-                let base = refs
-                    .as_ref()
-                    .and_then(|refs| branches::default_base(&refs.refs))
-                    .map(str::to_owned);
-                let is_repo = refs.as_ref().is_none_or(|refs| refs.is_repo);
                 this.refs = Some((project, base, is_repo));
                 cx.notify();
             });
@@ -627,7 +614,7 @@ impl TaskForm {
         self.model.clone().or_else(|| {
             self.project
                 .as_ref()
-                .and_then(|project| workspace::default_task_model(project, cx))
+                .and_then(|project| host::default_task_model(project, cx))
         })
     }
 
@@ -671,7 +658,7 @@ impl TaskForm {
         if self.saving {
             return;
         }
-        let st = st(cx);
+        let st = t(cx);
         let locale = text::locale(cx);
         let title = self.name.read(cx).value().trim().to_owned();
         let prompt = self.prompt.read(cx).value().trim().to_owned();
@@ -711,8 +698,7 @@ impl TaskForm {
             interaction_mode: self.interaction_mode.clone(),
             creation_source: "web",
         };
-        let Some(answer) =
-            workspace::call_scheduled(ScheduledTaskCall::Upsert(Box::new(input)), cx)
+        let Some(answer) = host::call_scheduled(ScheduledTaskCall::Upsert(Box::new(input)), cx)
         else {
             return;
         };
@@ -720,9 +706,7 @@ impl TaskForm {
         self.error = None;
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
-            let result = answer
-                .await
-                .unwrap_or_else(|_| Err("the connection closed".to_owned()));
+            let result = answer.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.saving = false;
                 match result {
@@ -753,7 +737,7 @@ impl TaskForm {
     }
 
     fn render_project(&self, choices: &TaskChoices, cx: &mut Context<Self>) -> AnyElement {
-        let st = st(cx);
+        let st = t(cx);
         let label = self
             .project
             .as_ref()
@@ -788,7 +772,7 @@ impl TaskForm {
     }
 
     fn render_model(&self, choices: &TaskChoices, cx: &mut Context<Self>) -> AnyElement {
-        let st = st(cx);
+        let st = t(cx);
         let locale = text::locale(cx);
         let chosen = self.model_choice(choices, cx).cloned();
         let label = match (&chosen, self.model(cx)) {
@@ -902,7 +886,7 @@ impl TaskForm {
     }
 
     fn render_place(&self, cx: &mut Context<Self>) -> AnyElement {
-        let st = st(cx);
+        let st = t(cx);
         let theme = cx.theme();
         let mut options = vec![
             (Place::NewWorktree, st.new_worktree),
@@ -947,7 +931,7 @@ impl TaskForm {
     }
 
     fn render_schedule(&self, cx: &mut Context<Self>) -> AnyElement {
-        let st = st(cx);
+        let st = t(cx);
         let locale = text::locale(cx);
         let theme = cx.theme();
         let local = TimeZone::system();
@@ -1158,8 +1142,8 @@ impl TaskForm {
 
 impl Render for TaskForm {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let st = st(cx);
-        let choices = workspace::task_choices(cx);
+        let st = t(cx);
+        let choices = host::task_choices(cx);
         let section = |label: &'static str, control: AnyElement| {
             v_flex()
                 .gap_1p5()
@@ -1246,14 +1230,14 @@ fn open_form_dialog(form: Entity<TaskForm>, window: &mut Window, cx: &mut App) {
         let t = t(cx);
         let state = form.read(cx);
         let title = if state.editing.is_some() {
-            t.scheduled.edit_task_title
+            t.edit_task_title
         } else {
-            t.scheduled.new_task_title
+            t.new_task_title
         };
         let confirm = if state.editing.is_some() {
             t.save
         } else {
-            t.scheduled.create
+            t.create
         };
         let read_only = state
             .editing
