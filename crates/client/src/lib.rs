@@ -27,6 +27,7 @@ pub mod mac_app;
 pub mod markdown;
 pub mod mcp;
 pub mod menus;
+pub mod message_rail;
 pub mod mini_player;
 pub mod models;
 pub mod modes;
@@ -61,6 +62,7 @@ pub mod tool_output;
 pub mod undo;
 pub mod usage_limits;
 pub mod visits;
+pub mod work_log;
 pub mod xcode;
 
 pub use connection::{ConnectError, Connection, Endpoint, RpcError, Subscription};
