@@ -6,6 +6,7 @@
 pub mod activity;
 pub mod archive;
 pub mod attachments;
+pub mod claude_accounts;
 pub mod claude_sign_in;
 pub mod command;
 pub mod composer_attachments;

@@ -1,6 +1,7 @@
 mod assets;
 mod backend;
 mod changes_panel;
+mod claude_accounts;
 #[cfg(target_os = "macos")]
 mod device_art;
 mod device_list;
