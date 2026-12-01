@@ -2,15 +2,10 @@ mod app_nap;
 mod claude_accounts;
 mod file_panel;
 mod keymap;
-mod mutes;
-mod notifications;
 mod perf;
 mod prefs;
-mod search_panel;
 mod settings_page;
 mod thread_view;
-#[cfg(target_os = "macos")]
-mod user_notifications;
 mod window_state;
 mod workspace;
 
@@ -20,6 +15,8 @@ use tern_core::Endpoint;
 use tern_core::file_links::OpenWith;
 use tern_git_view::CopyPullRequestNumber;
 use tern_git_view::text::t as git_text;
+use tern_search_view::text::t as search_text;
+use tern_search_view::{ToggleCommandPalette, ToggleFilePicker};
 use tern_servers::saved;
 use tern_sidebar_view::text::t as sidebar_text;
 use tern_terminal_view::ToggleTerminal;
@@ -84,24 +81,6 @@ gpui_kit::actions!(
         RegenerateTitle,
         /// Settles the thread on screen and opens the next, or unsettles it.
         ToggleSettle,
-        /// Opens the thread listed first in the sidebar.
-        JumpToThread1,
-        /// Opens the thread listed second in the sidebar.
-        JumpToThread2,
-        /// Opens the thread listed third in the sidebar.
-        JumpToThread3,
-        /// Opens the thread listed fourth in the sidebar.
-        JumpToThread4,
-        /// Opens the thread listed fifth in the sidebar.
-        JumpToThread5,
-        /// Opens the thread listed sixth in the sidebar.
-        JumpToThread6,
-        /// Opens the thread listed seventh in the sidebar.
-        JumpToThread7,
-        /// Opens the thread listed eighth in the sidebar.
-        JumpToThread8,
-        /// Opens the thread listed ninth in the sidebar.
-        JumpToThread9,
         /// Sends the next queued message into the run under way.
         SteerQueued,
         /// Undoes the latest settle, snooze, unpin or archive.
@@ -145,12 +124,6 @@ gpui_kit::actions!(
         ToggleNotifications,
         /// Shows or hides the status bar with the providers' usage limits.
         ToggleStatusBar,
-        /// Opens the command palette, or closes it.
-        ToggleCommandPalette,
-        /// Opens the picker of the files of the thread on screen, or closes it.
-        ToggleFilePicker,
-        /// Shows the file highlighted in the file picker in Finder.
-        RevealPickedFile,
     ]
 );
 
@@ -229,10 +202,10 @@ pub(crate) fn set_menus(cx: &mut App) {
             MenuItem::action(sidebar_text(cx).undo_thread_action, UndoThreadAction),
             MenuItem::separator(),
             MenuItem::action(sidebar_text(cx).menu_find_thread, FindThread),
-            MenuItem::action(t.menu_find_in_project, ToggleProjectSearch),
+            MenuItem::action(search_text(cx).menu_find_in_project, ToggleProjectSearch),
         ]),
         Menu::new(t.menu_view).items([
-            MenuItem::action(t.menu_command_palette, ToggleCommandPalette),
+            MenuItem::action(search_text(cx).menu_command_palette, ToggleCommandPalette),
             MenuItem::separator(),
             MenuItem::action(sidebar_text(cx).toggle_sidebar, ToggleSidebar),
             MenuItem::action(git_text(cx).changes, ToggleChanges),
@@ -296,7 +269,7 @@ pub(crate) fn set_menus(cx: &mut App) {
             ])),
             MenuItem::separator(),
             MenuItem::Action {
-                name: t.notify_menu.into(),
+                name: tern_notifications_view::text::t(cx).notify_menu.into(),
                 action: Box::new(ToggleNotifications),
                 os_action: None,
                 checked: notifications,
@@ -307,7 +280,7 @@ pub(crate) fn set_menus(cx: &mut App) {
             MenuItem::action(sidebar_text(cx).previous_thread, PreviousThread),
             MenuItem::action(sidebar_text(cx).next_thread, NextThread),
             MenuItem::separator(),
-            MenuItem::action(t.menu_go_to_file, ToggleFilePicker),
+            MenuItem::action(search_text(cx).menu_go_to_file, ToggleFilePicker),
         ]),
         Menu::new(t.menu_thread).items([
             MenuItem::action(sidebar_text(cx).pin_or_unpin, TogglePin),
@@ -407,7 +380,7 @@ fn main() {
             workspace::install_scheduled(cx);
             workspace::install_providers(cx);
             keymap::apply(cx);
-            cx.set_global(mutes::load());
+            tern_notifications_view::mutes::load(cx);
             cx.set_global(text::SystemLocale(text::system_locale()));
             let choose = |choice: OpenWith| {
                 move |cx: &mut App| {
@@ -457,7 +430,7 @@ fn main() {
                 set_menus(cx);
             });
             // Set while the app launches, so the click that launched it is heard.
-            if let Some(mut clicks) = notifications::start() {
+            if let Some(mut clicks) = tern_notifications_view::notify::start() {
                 cx.spawn(async move |cx| {
                     while let Some(identifier) = clicks.recv().await {
                         cx.update(|cx| open_clicked(identifier, cx));

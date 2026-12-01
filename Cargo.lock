@@ -7084,13 +7084,11 @@ dependencies = [
 name = "tern"
 version = "0.0.0"
 dependencies = [
- "block2 0.6.2",
  "gpui-kit",
  "image",
  "jiff",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
- "objc2-user-notifications",
  "serde_json",
  "tern-backend",
  "tern-command-output",
@@ -7103,15 +7101,20 @@ dependencies = [
  "tern-docker-view",
  "tern-git",
  "tern-git-view",
+ "tern-notifications",
+ "tern-notifications-view",
  "tern-protocol",
  "tern-providers",
  "tern-providers-interface",
  "tern-providers-view",
  "tern-scheduled",
  "tern-scheduled-view",
+ "tern-search",
+ "tern-search-view",
  "tern-servers",
  "tern-servers-view",
  "tern-sidebar",
+ "tern-sidebar-interface",
  "tern-sidebar-view",
  "tern-terminal",
  "tern-terminal-view",
@@ -7286,6 +7289,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "tern-notifications"
+version = "0.0.0"
+dependencies = [
+ "jiff",
+ "serde_json",
+ "tern-core",
+ "tern-protocol",
+]
+
+[[package]]
+name = "tern-notifications-view"
+version = "0.0.0"
+dependencies = [
+ "block2 0.6.2",
+ "gpui-kit",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "objc2-user-notifications",
+ "tern-notifications",
+ "tern-protocol",
+ "tern-text",
+ "tern-ui",
+ "tokio",
+]
+
+[[package]]
 name = "tern-protocol"
 version = "0.0.0"
 dependencies = [
@@ -7365,6 +7394,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "tern-search"
+version = "0.0.0"
+dependencies = [
+ "jiff",
+ "serde_json",
+ "tern-core",
+ "tern-protocol",
+]
+
+[[package]]
+name = "tern-search-view"
+version = "0.0.0"
+dependencies = [
+ "gpui-kit",
+ "jiff",
+ "tern-backend",
+ "tern-core",
+ "tern-protocol",
+ "tern-search",
+ "tern-sidebar",
+ "tern-sidebar-interface",
+ "tern-text",
+ "tern-ui",
+]
+
+[[package]]
 name = "tern-server"
 version = "0.0.0"
 dependencies = [
@@ -7433,6 +7488,13 @@ dependencies = [
  "unicode-properties",
  "unicode-script",
  "uuid",
+]
+
+[[package]]
+name = "tern-sidebar-interface"
+version = "0.0.0"
+dependencies = [
+ "gpui-kit",
 ]
 
 [[package]]

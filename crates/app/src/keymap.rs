@@ -13,6 +13,11 @@ use tern_core::keymap::{self, Command, Overrides};
 
 use crate::prefs;
 use crate::*;
+use tern_search_view::RevealPickedFile;
+use tern_sidebar_interface::{
+    JumpToThread1, JumpToThread2, JumpToThread3, JumpToThread4, JumpToThread5, JumpToThread6,
+    JumpToThread7, JumpToThread8, JumpToThread9,
+};
 use tern_terminal_view::{
     CloseTerminal, NewTerminal, NextTerminal, PreviousTerminal, ToggleTerminal,
 };
@@ -121,7 +126,7 @@ pub static SHORTCUTS: [Shortcut; 60] = [
         Some("cmd-k"),
         None,
         ToggleCommandPalette,
-        |t| t.menu_command_palette
+        |locale l| tern_search_view::text::text(l).menu_command_palette
     ),
     shortcut!(
         General,
@@ -129,15 +134,15 @@ pub static SHORTCUTS: [Shortcut; 60] = [
         Some("cmd-p"),
         None,
         ToggleFilePicker,
-        |t| t.menu_go_to_file
+        |locale l| tern_search_view::text::text(l).menu_go_to_file
     ),
     shortcut!(
         General,
         "filePicker.reveal",
         Some("cmd-enter"),
-        Some(workspace::FILE_PICKER_CONTEXT),
+        Some(tern_search_view::palette::FILE_PICKER_CONTEXT),
         RevealPickedFile,
-        |t| t.reveal_picked_file
+        |locale l| tern_search_view::text::text(l).reveal_picked_file
     ),
     shortcut!(
         General,
@@ -145,7 +150,7 @@ pub static SHORTCUTS: [Shortcut; 60] = [
         None,
         None,
         ToggleNotifications,
-        |t| t.notify_menu
+        |locale l| tern_notifications_view::text::text(l).notify_menu
     ),
     shortcut!(Threads, "chat.new", Some("cmd-n"), None, NewThread, |t| t
         .menu_new_thread),
@@ -393,7 +398,7 @@ pub static SHORTCUTS: [Shortcut; 60] = [
         Some("cmd-shift-f"),
         None,
         ToggleProjectSearch,
-        |t| t.menu_find_in_project
+        |locale l| tern_search_view::text::text(l).menu_find_in_project
     ),
     shortcut!(
         View,

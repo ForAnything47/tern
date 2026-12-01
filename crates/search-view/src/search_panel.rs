@@ -15,18 +15,20 @@ use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use tern_core::project_search::{
-    DEBOUNCE_MS, Failure, Options, Query, Received, Results, Row, SCAN_RETRY_MS, Search, Status,
-    Step, Ticket,
-};
+use tern_core::RpcError;
 use tern_protocol::project::{
     SEARCH_CONTENTS_QUERY_MAX_LENGTH, SearchContentsInput, SearchContentsResult,
 };
+use tern_search::project_search::{
+    DEBOUNCE_MS, Failure, Options, Query, Received, Results, Row, SCAN_RETRY_MS, Search, Status,
+    Step, Ticket,
+};
 use tern_text::Locale;
 
-use tern_ui::l10n::{self, t};
 use tern_ui::look::{self, Lucide};
 use tern_ui::text;
+
+use crate::text::t;
 
 /// How tall each row is, a file's or a line's, as Orca's tool rows.
 const ROW_HEIGHT: f32 = 26.;
@@ -68,7 +70,7 @@ pub struct SearchPanel {
 impl SearchPanel {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let locale = text::locale(cx);
-        let placeholder = l10n::strings(locale).search_files_placeholder;
+        let placeholder = crate::text::text(locale).search_files_placeholder;
         let query = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         let query_changes = cx.subscribe(&query, |this, _, event: &InputEvent, cx| match event {
             InputEvent::Change => this.query_changed(cx),
@@ -159,14 +161,16 @@ impl SearchPanel {
         }));
     }
 
-    /// Takes the server's answer to `ticket`.
+    /// Takes the server's answer to the search the backend sent with
+    /// `ticket`'s number.
     pub fn receive(
         &mut self,
-        ticket: Ticket,
-        result: Result<SearchContentsResult, Failure>,
+        ticket: u64,
+        result: Result<SearchContentsResult, RpcError>,
         cx: &mut Context<Self>,
     ) {
-        match self.search.receive(ticket, result) {
+        let result = result.map_err(|error| Failure::from_rpc(&error));
+        match self.search.receive(Ticket(ticket), result) {
             Received::Stale => return,
             Received::Retry(ticket) => self.send_after(ticket, SCAN_RETRY_MS, cx),
             Received::Shown => {
@@ -267,7 +271,7 @@ impl SearchPanel {
         let locale = text::locale(cx);
         if locale != self.locale {
             self.locale = locale;
-            let placeholder = l10n::strings(locale).search_files_placeholder;
+            let placeholder = crate::text::text(locale).search_files_placeholder;
             self.query.update(cx, |query, cx| {
                 query.set_placeholder(placeholder, window, cx)
             });
@@ -468,7 +472,7 @@ impl Render for SearchPanel {
 /// A click folds its lines away or back.
 fn file_row(
     at: usize,
-    group: &tern_core::project_search::FileGroup,
+    group: &tern_search::project_search::FileGroup,
     collapsed: bool,
     panel: &WeakEntity<SearchPanel>,
     cx: &App,
@@ -535,7 +539,7 @@ fn file_row(
 /// click opens the file at that line.
 fn line_row(
     at: usize,
-    group: &tern_core::project_search::FileGroup,
+    group: &tern_search::project_search::FileGroup,
     (file, line): (usize, usize),
     selected: bool,
     digits: usize,
@@ -611,7 +615,7 @@ fn path_menu(
         .upgrade()
         .and_then(|panel| panel.read(cx).folder().map(str::to_owned))
         .unwrap_or_default();
-    let absolute = tern_core::project_search::absolute_path(&folder, path);
+    let absolute = tern_search::project_search::absolute_path(&folder, path);
     let menu = menu
         .item(
             PopupMenuItem::new(t.link_open_in_tern)
