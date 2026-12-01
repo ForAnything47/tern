@@ -7099,6 +7099,7 @@ dependencies = [
  "tern-devices-view",
  "tern-docker",
  "tern-git",
+ "tern-git-view",
  "tern-protocol",
  "tern-providers",
  "tern-terminal",
@@ -7214,6 +7215,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "tern-git-view"
+version = "0.0.0"
+dependencies = [
+ "gpui-kit",
+ "serde_json",
+ "tern-backend",
+ "tern-core",
+ "tern-git",
+ "tern-protocol",
+ "tern-text",
+ "tern-ui",
+]
+
+[[package]]
 name = "tern-protocol"
 version = "0.0.0"
 dependencies = [
@@ -7282,8 +7297,6 @@ dependencies = [
  "serde_json",
  "tern-core",
  "tern-docker",
- "tern-git",
- "tern-protocol",
  "tern-text",
 ]
 

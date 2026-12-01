@@ -29,6 +29,7 @@ use crate::workspace::{self, ServerSettingsShown};
 use search::Searchable;
 use tern_devices_view::text::t as devices_text;
 use tern_devices_view::xcode::XcodeCheck;
+use tern_git_view::text::t as git_text;
 use tern_ui::l10n::{Strings, t};
 use tern_ui::look::{self, Lucide};
 
@@ -334,9 +335,9 @@ fn item_texts(item: Item, cx: &App) -> [&'static str; 3] {
             t.setting_follow_up_keywords,
         ],
         Item::GitCli => [
-            t.setting_git_cli,
-            t.setting_git_cli_help,
-            t.setting_git_cli_keywords,
+            git_text(cx).setting_git_cli,
+            git_text(cx).setting_git_cli_help,
+            git_text(cx).setting_git_cli_keywords,
         ],
         Item::DockerCli => [
             t.setting_docker_cli,
@@ -439,7 +440,7 @@ pub fn choose_git_cli(cx: &mut App) {
         files: true,
         directories: false,
         multiple: false,
-        prompt: Some(t(cx).git_choose_prompt.into()),
+        prompt: Some(git_text(cx).git_choose_prompt.into()),
     });
     cx.spawn(async move |cx| {
         let Ok(Ok(Some(paths))) = paths.await else {
@@ -751,14 +752,14 @@ impl SettingsPage {
         self.git_check = GitCheck::Checking;
         let check = cx.background_spawn(async move {
             let path = match chosen {
-                Some(chosen) => crate::git_cli::chosen_path(&chosen),
-                None => crate::git_cli::locate(None),
+                Some(chosen) => tern_git::cli::chosen_path(&chosen),
+                None => tern_git::cli::locate(None),
             };
             let Some(path) = path else {
                 return GitCheck::NotFound;
             };
             let shown = path.to_string_lossy().into_owned();
-            match crate::git_cli::check(&path) {
+            match tern_git::cli::check(&path) {
                 Ok(version) => GitCheck::Found(shown, version),
                 Err(error) => GitCheck::Failed(shown, error),
             }
@@ -779,7 +780,7 @@ impl SettingsPage {
         let status: (SharedString, Hsla) = match &self.git_check {
             GitCheck::Checking => (t.docker_cli_checking.into(), theme.muted_foreground),
             GitCheck::Found(path, version) => (
-                (t.git_cli_found)(version, path).into(),
+                (git_text(cx).git_cli_found)(version, path).into(),
                 theme.muted_foreground,
             ),
             GitCheck::Failed(path, error) => {
@@ -790,13 +791,13 @@ impl SettingsPage {
                 };
                 ((t.docker_cli_failed)(path, error).into(), theme.danger)
             }
-            GitCheck::NotFound => (t.git_cli_none.into(), theme.warning),
+            GitCheck::NotFound => (git_text(cx).git_cli_none.into(), theme.warning),
         };
         cli_path_setting(
             CliPath {
                 id: "git-cli",
-                label: t.setting_git_cli,
-                help: t.setting_git_cli_help,
+                label: git_text(cx).setting_git_cli,
+                help: git_text(cx).setting_git_cli_help,
                 input: &self.git_path,
                 chosen: prefs::get(cx).git_cli.is_some(),
                 choose: choose_git_cli,

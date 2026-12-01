@@ -44,7 +44,6 @@ use tern_protocol::shell::ThreadShell;
 use tern_protocol::shell::{ArchivedShellSnapshot, ModelSelection};
 use tern_text::Locale;
 
-use crate::changes_panel::{ChangesEvent, ChangesPanel};
 use crate::file_panel::{self, FilePanel};
 use crate::settings_page::{SettingsEvent, SettingsPage};
 use crate::thread_view::{CommandCatalog, ComposerParts, ThreadView, ThreadViewEvent};
@@ -63,6 +62,8 @@ use crate::{notifications, prefs, saved};
 use tern_backend::{Backend, ConnectionStatus, Event};
 use tern_devices_view::SetUpDevices;
 use tern_devices_view::device_panel::{DeviceInput, DevicePanel};
+use tern_git_view::changes_panel::{ChangesEvent, ChangesPanel};
+use tern_git_view::text::t as git_text;
 use tern_ui::l10n::{self, t};
 use tern_ui::look::{self, Lucide, Spinner};
 use tern_ui::text;
@@ -257,7 +258,7 @@ pub struct Workspace {
     changes: Option<(Entity<ChangesPanel>, Subscription)>,
     /// The thread's pull request, while its tab is open.
     pull_request: Option<(
-        Entity<crate::pull_request_panel::PullRequestPanel>,
+        Entity<tern_git_view::pull_request_panel::PullRequestPanel>,
         Subscription,
     )>,
     /// The Docker engine's containers, while their tab is open.
@@ -640,7 +641,11 @@ impl Workspace {
                 input.set_placeholder(placeholder, window, cx)
             });
         }
-        self.git.relocalize(strings.search_branches, window, cx);
+        self.git.relocalize(
+            tern_git_view::text::text(locale).search_branches,
+            window,
+            cx,
+        );
         self.model_picker
             .relocalize(strings.search_models, window, cx);
         self.thread_view
