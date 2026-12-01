@@ -23,16 +23,17 @@ use tern_core::sidebar::settings::{Grouping, ProjectSort, ThreadSort};
 use tern_docker::{self as docker, Version};
 
 use crate::prefs::{self, Appearance, ChatWidth, Language, Prefs, TextSize};
-use crate::provider_settings::ProvidersView;
 use crate::workspace::{self, ServerSettingsShown};
 use search::Searchable;
 use tern_devices_view::text::t as devices_text;
 use tern_devices_view::xcode::XcodeCheck;
 use tern_git_view::text::t as git_text;
+use tern_providers_view::provider_settings::ProvidersView;
+use tern_providers_view::text::t as providers_text;
 use tern_scheduled_view::scheduled_tasks::ScheduledTasksView;
 use tern_scheduled_view::text::t as scheduled_text;
 use tern_ui::l10n::{Strings, t};
-use tern_ui::look::{self, Lucide};
+use tern_ui::look::{self, Lucide, choices};
 
 /// The page's key context, where Esc goes back to the app.
 pub const CONTEXT: &str = "Settings";
@@ -121,7 +122,7 @@ impl Section {
             Section::Integrations => t.section_integrations,
             Section::LocalServer => t.section_local_server,
             Section::ScheduledTasks => scheduled_text(cx).section,
-            Section::Providers => t.providers.section,
+            Section::Providers => providers_text(cx).providers.section,
             Section::Ai => t.section_ai,
             Section::Shortcuts => t.section_shortcuts,
         }
@@ -155,7 +156,7 @@ impl Section {
             Section::Integrations => t.section_integrations_help,
             Section::LocalServer => t.section_local_server_help,
             Section::ScheduledTasks => scheduled_text(cx).section_help,
-            Section::Providers => t.providers.section_help,
+            Section::Providers => providers_text(cx).providers.section_help,
             Section::Ai => t.section_ai_help,
             Section::Shortcuts => t.section_shortcuts_help,
         }
@@ -371,29 +372,29 @@ fn item_texts(item: Item, cx: &App) -> [&'static str; 3] {
             scheduled_text(cx).keywords,
         ],
         Item::Providers => [
-            t.providers.section,
-            t.providers.section_help,
-            t.providers.keywords,
+            providers_text(cx).providers.section,
+            providers_text(cx).providers.section_help,
+            providers_text(cx).providers.keywords,
         ],
         Item::AutoSwitchClaude => [
-            t.accounts.auto_switch,
-            t.accounts.auto_switch_help,
-            t.accounts.keywords,
+            providers_text(cx).accounts.auto_switch,
+            providers_text(cx).accounts.auto_switch_help,
+            providers_text(cx).accounts.keywords,
         ],
         Item::ClaudeStrategy => [
-            t.accounts.strategy,
-            t.accounts.strategy_help,
-            t.accounts.order_keywords,
+            providers_text(cx).accounts.strategy,
+            providers_text(cx).accounts.strategy_help,
+            providers_text(cx).accounts.order_keywords,
         ],
         Item::ClaudeReturnToFirst => [
-            t.accounts.return_to_first,
-            t.accounts.return_to_first_help,
-            t.accounts.order_keywords,
+            providers_text(cx).accounts.return_to_first,
+            providers_text(cx).accounts.return_to_first_help,
+            providers_text(cx).accounts.order_keywords,
         ],
         Item::ClaudeAccounts => [
-            t.accounts.section,
-            t.accounts.section_help,
-            t.accounts.keywords,
+            providers_text(cx).accounts.section,
+            providers_text(cx).accounts.section_help,
+            providers_text(cx).accounts.keywords,
         ],
         Item::Shortcut(_) => ["", "", ""],
     }
@@ -1666,58 +1667,6 @@ fn line_picker(
                 )
             })
         })
-        .into_any_element()
-}
-
-/// A segmented control for `options`, as Orca's settings draw a choice of
-/// a few: the chosen one filled, the rest muted, calling `choose` with the
-/// one the user picks.
-pub(crate) fn choices<T: Copy + PartialEq + 'static, const N: usize>(
-    id: &'static str,
-    options: [(T, &'static str); N],
-    current: T,
-    choose: fn(T, &mut App),
-    cx: &App,
-) -> AnyElement {
-    let theme = cx.theme();
-    h_flex()
-        .p_0p5()
-        .gap_0p5()
-        .rounded(theme.radius)
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.background.opacity(0.5))
-        .children(
-            options
-                .into_iter()
-                .enumerate()
-                .map(|(index, (value, label))| {
-                    let chosen = value == current;
-                    div()
-                        .id((id, index))
-                        .px_2p5()
-                        .py_0p5()
-                        .rounded_sm()
-                        .text_xs()
-                        .cursor_pointer()
-                        .map(|this| {
-                            if chosen {
-                                this.bg(theme.accent)
-                                    .font_medium()
-                                    .text_color(theme.accent_foreground)
-                            } else {
-                                this.text_color(theme.muted_foreground)
-                                    .hover(|this| this.text_color(theme.foreground))
-                            }
-                        })
-                        .on_click(move |_, _, cx| {
-                            if !chosen {
-                                choose(value, cx);
-                            }
-                        })
-                        .child(label)
-                }),
-        )
         .into_any_element()
 }
 

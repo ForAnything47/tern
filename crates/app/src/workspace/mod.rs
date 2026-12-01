@@ -15,7 +15,6 @@ use jiff::Timestamp;
 use tern_core::composer_attachments::Outgoing;
 use tern_core::file_links::{self, OpenWith};
 use tern_core::menus::LinkItem;
-use tern_core::models::{self, ModelChoice, OptionValue};
 use tern_core::modes;
 use tern_core::notifications::Notifier;
 use tern_core::relocate::{self, Move};
@@ -24,7 +23,6 @@ use tern_core::servers::{self, ServerKey, ServerProject, ServerThread, Servers};
 use tern_core::shell::Shelves;
 use tern_core::title::{self, Outcome};
 use tern_core::undo::{self, Undos};
-use tern_core::usage_limits;
 use tern_core::visits::{Visit, VisitTracker};
 use tern_core::{
     Endpoint, Shell, archive, command, is_settled, local_server, new_thread, pairing, pin_order,
@@ -41,6 +39,8 @@ use tern_protocol::server::{OptionDescriptor, OptionKind};
 use tern_protocol::server::{ServerConfig, ServerSettings, SettingsPatch};
 use tern_protocol::shell::ThreadShell;
 use tern_protocol::shell::{ArchivedShellSnapshot, ModelSelection};
+use tern_providers::models::{self, ModelChoice, OptionValue};
+use tern_providers::usage_limits;
 use tern_scheduled_view::host::{ScheduledState, ScheduledTasksShown};
 use tern_text::Locale;
 
@@ -108,20 +108,11 @@ use menus::FileAction;
 
 /// The workspace's key context, for shortcuts a focused field should win.
 pub const CONTEXT: &str = "Workspace";
-pub use accounts::{
-    AccountsShown, AddShown, ClaudeAddShown, accounts_shown, add_claude_account,
-    cancel_adding_claude, claude_add_shown, finish_adding_claude, move_claude_account,
-    remove_claude_account, rename_claude_account, switch_claude_account, switch_control,
-};
 pub use archive_page::CONTEXT as ARCHIVE_CONTEXT;
 pub use local::finish_local_server;
 pub use palette::FILE_PICKER_CONTEXT;
-pub use providers::{
-    ProvidersShown, ProvidersState, SetupState, provider_setup, refresh_provider,
-    remove_provider_instance, save_provider_instance,
-};
+pub use providers::install_providers;
 pub use scheduled::{install_scheduled, open_thread, thread_title};
-pub use status_bar::provider_icon;
 
 /// A server tern follows, and what it sent.
 struct Server {
@@ -133,7 +124,7 @@ struct Server {
     /// Decides when the server's threads notify.
     notifier: Notifier,
     /// The server's Claude runs a usage limit stopped.
-    limited_runs: tern_core::claude_accounts::LimitedRuns,
+    limited_runs: tern_providers::claude_accounts::LimitedRuns,
     /// What the server can run, once it said.
     config: Option<ServerConfig>,
     /// The server's devices and which thread has which open.
@@ -145,7 +136,7 @@ struct Server {
     /// The server's scheduled tasks.
     scheduled: ScheduledState,
     /// Its provider instances' sign-in and install, by instance id.
-    provider_setup: std::collections::HashMap<String, SetupState>,
+    provider_setup: std::collections::HashMap<String, tern_providers_view::host::SetupState>,
     /// The instances whose setup the backend follows.
     setup_watched: Vec<String>,
     /// Refreshes of the server's usage limits.
