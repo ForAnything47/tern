@@ -8,9 +8,10 @@
 use std::rc::Rc;
 use std::sync::LazyLock;
 
+use crate::keybindings::{self, Command, Overrides};
 use gpui_kit::*;
-use tern_core::keymap::{self, Command, Overrides};
 
+use crate::l10n::Strings;
 use crate::prefs;
 use crate::*;
 use tern_search_view::RevealPickedFile;
@@ -22,7 +23,6 @@ use tern_terminal_view::{
     CloseTerminal, NewTerminal, NextTerminal, PreviousTerminal, ToggleTerminal,
 };
 use tern_text::Locale;
-use tern_ui::l10n::Strings;
 
 /// Where a command shows in the list of shortcuts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,7 +77,7 @@ macro_rules! shortcut {
             group: Group::$group,
             action: || Box::new($action),
             label: |locale| {
-                let $t = tern_ui::l10n::strings(locale);
+                let $t = crate::l10n::strings(locale);
                 $label.into()
             },
         }
@@ -565,7 +565,7 @@ pub fn find(id: &str) -> Option<&'static Shortcut> {
 /// while it has none.
 pub fn symbols_for(id: &str, cx: &App) -> Option<String> {
     let overrides = prefs::get(cx).keybindings;
-    keymap::resolve(commands(), &overrides)
+    keybindings::resolve(commands(), &overrides)
         .into_iter()
         .find(|binding| binding.command.id == id)?
         .keys
@@ -590,7 +590,7 @@ pub fn apply(cx: &mut App) {
         .collect();
     for (shortcut, binding) in SHORTCUTS
         .iter()
-        .zip(keymap::resolve(commands(), &overrides))
+        .zip(keybindings::resolve(commands(), &overrides))
     {
         let Some(keys) = binding.keys else {
             continue;
@@ -625,7 +625,7 @@ pub fn set(overrides: Overrides, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use tern_core::keymap::{self, Overrides};
+    use crate::keybindings::{self, Overrides};
     use tern_text::Locale;
 
     // Not a glob: gpui's own `test` would stand in for the standard one.
@@ -633,7 +633,7 @@ mod tests {
 
     #[test]
     fn every_default_reads_and_none_conflict() {
-        let bindings = keymap::resolve(commands(), &Overrides::default());
+        let bindings = keybindings::resolve(commands(), &Overrides::default());
         for binding in &bindings {
             let command = binding.command;
             assert_eq!(
@@ -643,7 +643,7 @@ mod tests {
                 command.id
             );
             if let Some(keys) = &binding.keys {
-                let taken = keymap::conflicts(&bindings, command.id, keys);
+                let taken = keybindings::conflicts(&bindings, command.id, keys);
                 assert!(taken.is_empty(), "{} conflicts with {taken:?}", command.id);
             }
         }
