@@ -180,6 +180,9 @@ pub struct Workspace {
     sidebar_hidden: bool,
     /// Whether the active server is reading its usage limits again.
     limits_refreshing: bool,
+    /// Whether the active server is checking its providers again, from the
+    /// composer's provider notice.
+    providers_refreshing: bool,
     /// The details of a provider's usage over the status bar.
     usage_card: status_bar::UsageCard,
     /// The settings, while they show in place of the sidebar and the thread.
@@ -273,6 +276,7 @@ impl Workspace {
                     .update(cx, |this, cx| ComposerParts {
                         mode: this.render_mode_control(cx),
                         model: this.render_model_control(cx),
+                        notice: this.render_provider_notice(cx),
                     })
                     .unwrap_or_default()
             }));
@@ -383,6 +387,7 @@ impl Workspace {
             thread_view,
             sidebar_hidden: false,
             limits_refreshing: false,
+            providers_refreshing: false,
             usage_card: status_bar::UsageCard::default(),
             settings: None,
             focus_before_settings: None,
@@ -468,6 +473,14 @@ impl Workspace {
     /// The shell of the active server.
     fn shell(&self) -> &Shell {
         active_shell(&self.servers)
+    }
+
+    /// The active server's providers, or none before its config arrives.
+    fn providers(&self) -> &[tern_protocol::server::ServerProvider] {
+        self.servers
+            .active()
+            .and_then(|server| server.config.as_ref())
+            .map_or(&[], |config| config.providers.as_slice())
     }
 
     /// The backend of the active server, or `None` when there is none.
@@ -609,6 +622,7 @@ impl Workspace {
         self._search_wait = None;
         self.close_files();
         self.limits_refreshing = false;
+        self.providers_refreshing = false;
         self.thread_view.update(cx, ThreadView::reset);
     }
 
