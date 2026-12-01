@@ -10,8 +10,8 @@ use gpui_kit::base::TextSelection;
 use gpui_kit::component::input;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::native_menu::NativeMenu;
-use tern_core::markdown;
-use tern_core::menus::LinkItem;
+use tern_conversation::file_links::LinkItem;
+use tern_conversation::markdown;
 
 use super::*;
 
@@ -227,7 +227,7 @@ pub(super) fn command_menu(
 /// The composer's menu, in tern's language. Its text is plain already, so
 /// Paste pastes plain text.
 pub(super) fn composer_menu(menu: NativeMenu, selected: bool, cx: &App) -> NativeMenu {
-    let t = t(cx);
+    let t = l10n::t(cx);
     menu.menu_with_disabled(t.cut, !selected, Box::new(input::Cut))
         .menu_with_disabled(t.copy, !selected, Box::new(input::Copy))
         .menu(t.paste, Box::new(input::Paste))

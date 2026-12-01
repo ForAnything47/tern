@@ -19,14 +19,15 @@ use tern_composer::composer_attachments::Staged;
 use tern_composer::drafts::{self, Drafts};
 use tern_composer::relocate;
 use tern_composer_view::text as composer_text;
-use tern_core::mcp::{NoticeState, Notices};
+use tern_conversation::mcp::{NoticeState, Notices};
+use tern_conversation::questions::{self, Draft};
+use tern_conversation::timeline::{Detail, Tone, Work, WorkStatus};
+use tern_conversation::user_message::{self, Attribution, SteerMark};
+use tern_conversation::work_log::{self, Action};
+use tern_conversation::{Author, Thread};
+use tern_core::command;
 use tern_core::outgoing::Outgoing;
-use tern_core::questions::{self, Draft};
-use tern_core::timeline::{Detail, Tone, Work, WorkStatus};
 use tern_core::timestamps;
-use tern_core::user_message::{self, Attribution, SteerMark};
-use tern_core::work_log::{self, Action};
-use tern_core::{Author, Thread, command};
 use tern_git::changes::{self, TurnChanges};
 use tern_protocol::command::Command;
 use tern_protocol::ids::{RunId, RuntimeRequestId, ScheduledTaskId, ThreadId, TurnItemId};
@@ -38,7 +39,8 @@ use tern_protocol::thread::{
 use tern_text::Locale;
 
 use crate::prefs::{self, ChatWidth, Prefs, TextSize};
-use tern_ui::l10n::{self, t};
+use tern_conversation_view::text::{self as conversation_text, t};
+use tern_ui::l10n;
 use tern_ui::look::{self, Lucide, Spinner};
 use tern_ui::text;
 
@@ -47,6 +49,8 @@ pub use rows::debug_mcp::{
     PROVIDER_THREAD as DEBUG_MCP_PROVIDER_THREAD, skills as debug_mcp_skills,
 };
 pub use tern_composer_view::catalog::{CatalogSource, CommandCatalog};
+use tern_conversation_view::images;
+use tern_conversation_view::{code_block, viewer};
 
 /// The key context of the composer's text, which takes the alternate send
 /// shortcut before the text field does.
@@ -54,17 +58,15 @@ const COMPOSER_CONTEXT: &str = "Composer";
 pub const COMPOSER_INPUT_CONTEXT: &str = "Composer > Input";
 
 mod attach;
-mod code_block;
 mod composer;
 mod composer_menu;
-mod images;
+mod image_host;
 mod menus;
 mod queue;
 mod rail;
 mod requests;
 mod rewind;
 mod rows;
-mod viewer;
 
 /// One entry of the conversation as the list draws it. Texts are shared
 /// strings, so drawing a frame copies none, and a row that did not change is
@@ -303,7 +305,7 @@ pub struct ThreadView {
     rows_stale: bool,
     /// How full the model's context is, read from the thread with its rows,
     /// as reading it walks the whole conversation.
-    context: Option<tern_core::context::ContextUsage>,
+    context: Option<tern_conversation::context::ContextUsage>,
     /// The steps opened to show their detail.
     expanded: Rc<HashSet<SharedString>>,
     /// The finished turns opened to show their work, by turn key.
@@ -392,7 +394,7 @@ pub struct ThreadView {
     /// The image viewer open over the window, with the focus to give back
     /// when it closes.
     viewer: Option<(
-        Entity<viewer::ImageViewer>,
+        Entity<viewer::ImageViewer<ThreadView>>,
         Subscription,
         Option<FocusHandle>,
     )>,
