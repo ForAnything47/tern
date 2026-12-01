@@ -12,6 +12,10 @@ layer = "feature"
 feature = "docker"
 part = "logic"
 
+[features]
+# A fake runtime with recorded containers, for other crates' tests and examples.
+testing = []
+
 [dependencies]
 jiff.workspace = true
 serde.workspace = true
@@ -19,6 +23,8 @@ serde_json.workspace = true
 tern-command-output.workspace = true
 tern-core.workspace = true
 tern-protocol.workspace = true
+# The CLI runner runs the docker CLI and reads its output as it streams.
+tokio = { workspace = true, features = ["io-util", "process"] }
 
 [lints]
 workspace = true

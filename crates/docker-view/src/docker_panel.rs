@@ -3,7 +3,7 @@
 //! own first, with their state, uptime and ports, actions on a container or
 //! a project, and the selected container's log as it streams.
 //!
-//! The tab runs the `docker` CLI through [`crate::docker`], so it shows what
+//! The tab runs the `docker` CLI through [`tern_docker::cli`], so it shows what
 //! the agents' own `docker` commands see.
 
 use std::collections::HashSet;
@@ -21,11 +21,11 @@ use tern_docker::{
     Status,
 };
 
-use crate::docker::{Docker, Event, Status as CliStatus, Target};
-use tern_git_view::pull_request_panel;
+use tern_core::tone::Tone;
+use tern_docker::cli::{Docker, Event, Events, Status as CliStatus, Target};
 
 use crate::prefs;
-use tern_ui::l10n::{Strings, t};
+use crate::text::{Text, t};
 use tern_ui::look::{self, Spinner};
 
 /// Where Docker's own page says how to install Docker Desktop on a Mac.
@@ -63,7 +63,18 @@ pub struct DockerPanel {
 impl DockerPanel {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let chosen = prefs::get(cx).docker_cli;
-        let (docker, follow) = start(chosen.clone(), cx);
+        let runtime = Docker::start(chosen.clone());
+        Self::on(chosen, runtime, cx)
+    }
+
+    /// The tab on a runtime already started at `chosen`, such as a fake
+    /// one.
+    pub fn on(
+        chosen: Option<String>,
+        (docker, events): (Docker, Events),
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let follow = follow(events, cx);
         let clock = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(CLOCK).await;
@@ -100,9 +111,9 @@ impl DockerPanel {
     /// Starts over with the CLI at `chosen`, or one found automatically.
     fn restart(&mut self, chosen: Option<String>, cx: &mut Context<Self>) {
         // Dropping the old runtime's events stops it and its processes.
-        let (docker, follow) = start(chosen.clone(), cx);
+        let (docker, events) = Docker::start(chosen.clone());
         self.docker = docker;
-        self._follow = follow;
+        self._follow = follow(events, cx);
         self.chosen = chosen;
         self.status = CliStatus::Looking;
         self.busy.clear();
@@ -526,7 +537,7 @@ impl DockerPanel {
         let t = t(cx);
         let theme = cx.theme().clone();
         let status = container.status();
-        let color = pull_request_panel::tone_color(status.tone(), cx);
+        let color = tone_color(status.tone(), cx);
         let selected = self.selected.as_deref() == Some(container.id.as_str());
         let hover = look::hover_fill(cx);
         let busy = self.busy.contains(&Target::Container(container.id.clone()));
@@ -643,7 +654,7 @@ impl DockerPanel {
             )
             .child(actions)
             .context_menu(move |menu, _, cx| {
-                let t = tern_ui::l10n::t(cx);
+                let t = crate::text::t(cx);
                 let copy = |text: String| {
                     move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                         cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
@@ -770,19 +781,16 @@ impl Render for DockerPanel {
     }
 }
 
-/// Starts the CLI's runtime at `chosen` and feeds what it reports to the
-/// panel.
-fn start(chosen: Option<String>, cx: &mut Context<DockerPanel>) -> (Docker, Task<()>) {
-    let (docker, mut events) = Docker::start(chosen);
-    let follow = cx.spawn(async move |this, cx| {
+/// Feeds what the CLI's runtime reports to the panel.
+fn follow(mut events: Events, cx: &mut Context<DockerPanel>) -> Task<()> {
+    cx.spawn(async move |this, cx| {
         while let Some(event) = events.recv().await {
             if this.update(cx, |this, cx| this.receive(event, cx)).is_err() {
                 // The panel is gone. Dropping `events` stops the runtime.
                 break;
             }
         }
-    });
-    (docker, follow)
+    })
 }
 
 /// Asks for the `docker` CLI with a file picker and keeps it in the
@@ -807,7 +815,7 @@ pub fn choose_cli(cx: &mut App) {
 }
 
 /// A state as the tab names it.
-pub fn status_label(status: Status, t: &Strings) -> String {
+pub fn status_label(status: Status, t: &Text) -> String {
     match status {
         Status::Running => t.docker_running.into(),
         Status::Starting => t.docker_starting.into(),
@@ -818,6 +826,18 @@ pub fn status_label(status: Status, t: &Strings) -> String {
         Status::Exited(code) => (t.docker_exited)(code),
         Status::Dead => t.docker_dead.into(),
         Status::Removing => t.docker_removing.into(),
+    }
+}
+
+/// The color a state's tone reads in, as the Pull Request tab draws its own.
+fn tone_color(tone: Tone, cx: &App) -> Hsla {
+    let theme = cx.theme();
+    match tone {
+        Tone::Success => theme.success,
+        Tone::Warning => theme.warning,
+        Tone::Danger => theme.danger,
+        Tone::Muted => theme.muted_foreground,
+        Tone::Merged => theme.magenta,
     }
 }
 

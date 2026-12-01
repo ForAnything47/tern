@@ -27,6 +27,7 @@ use crate::workspace::{self, ServerSettingsShown};
 use search::Searchable;
 use tern_devices_view::text::t as devices_text;
 use tern_devices_view::xcode::XcodeCheck;
+use tern_docker_view::text::t as docker_text;
 use tern_git_view::text::t as git_text;
 use tern_providers_view::provider_settings::ProvidersView;
 use tern_providers_view::text::t as providers_text;
@@ -342,9 +343,9 @@ fn item_texts(item: Item, cx: &App) -> [&'static str; 3] {
             git_text(cx).setting_git_cli_keywords,
         ],
         Item::DockerCli => [
-            t.setting_docker_cli,
-            t.setting_docker_cli_help,
-            t.setting_docker_cli_keywords,
+            docker_text(cx).setting_docker_cli,
+            docker_text(cx).setting_docker_cli_help,
+            docker_text(cx).setting_docker_cli_keywords,
         ],
         Item::LocalAutoConnect => [
             t.setting_local_auto_connect,
@@ -834,13 +835,13 @@ impl SettingsPage {
                         .into_iter()
                         .next()
                 }
-                None => crate::docker::locate(None),
+                None => tern_docker::cli::locate(None),
             };
             let Some(path) = path else {
                 return DockerCheck::NotFound;
             };
             let shown = path.to_string_lossy().into_owned();
-            match crate::docker::check(&path) {
+            match tern_docker::cli::check(&path) {
                 Ok(version) => DockerCheck::Found(shown, version),
                 Err(error) => DockerCheck::Failed(shown, error),
             }
@@ -862,7 +863,8 @@ impl SettingsPage {
         let (status, color): (SharedString, Hsla) = match &self.docker_check {
             DockerCheck::Checking => (t.docker_cli_checking.into(), theme.muted_foreground),
             DockerCheck::Found(path, version) => (
-                (t.docker_cli_found)(&version.client, path, version.server.is_some()).into(),
+                (docker_text(cx).docker_cli_found)(&version.client, path, version.server.is_some())
+                    .into(),
                 theme.muted_foreground,
             ),
             DockerCheck::Failed(path, error) => {
@@ -873,16 +875,16 @@ impl SettingsPage {
                 };
                 ((t.docker_cli_failed)(path, error).into(), theme.danger)
             }
-            DockerCheck::NotFound => (t.docker_cli_none.into(), theme.warning),
+            DockerCheck::NotFound => (docker_text(cx).docker_cli_none.into(), theme.warning),
         };
         cli_path_setting(
             CliPath {
                 id: "docker-cli",
-                label: t.setting_docker_cli,
-                help: t.setting_docker_cli_help,
+                label: docker_text(cx).setting_docker_cli,
+                help: docker_text(cx).setting_docker_cli_help,
                 input: &self.docker_path,
                 chosen,
-                choose: crate::docker_panel::choose_cli,
+                choose: tern_docker_view::docker_panel::choose_cli,
                 reset: |cx| prefs::set_docker_cli(None, cx),
                 status: (status, color),
             },

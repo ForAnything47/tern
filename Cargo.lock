@@ -7099,6 +7099,7 @@ dependencies = [
  "tern-devices",
  "tern-devices-view",
  "tern-docker",
+ "tern-docker-view",
  "tern-git",
  "tern-git-view",
  "tern-protocol",
@@ -7213,6 +7214,20 @@ dependencies = [
  "tern-command-output",
  "tern-core",
  "tern-protocol",
+ "tokio",
+]
+
+[[package]]
+name = "tern-docker-view"
+version = "0.0.0"
+dependencies = [
+ "gpui-kit",
+ "jiff",
+ "tern-command-output",
+ "tern-core",
+ "tern-docker",
+ "tern-text",
+ "tern-ui",
 ]
 
 [[package]]
@@ -7379,7 +7394,6 @@ dependencies = [
  "objc2-core-foundation",
  "serde_json",
  "tern-core",
- "tern-docker",
  "tern-text",
 ]
 

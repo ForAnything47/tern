@@ -5,8 +5,12 @@
 //!
 //! The tab drives the CLI rather than the engine's API, so it follows the
 //! user's own setup: `docker context`, `DOCKER_HOST` and the compose plugin.
-//! The app runs the commands, and this module builds their arguments and
-//! reads their JSON.
+//! [`cli`] runs the commands off the UI thread, and this module builds their
+//! arguments and reads their JSON.
+
+pub mod cli;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 
 use std::path::{Path, PathBuf};
 
