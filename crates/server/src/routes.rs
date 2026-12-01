@@ -6,6 +6,7 @@
 //! upstream, set its route to [`Route::Forward`].
 
 use crate::local::Handler;
+use crate::reads::Read;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Route {
@@ -23,11 +24,56 @@ pub struct Method {
     pub scope: &'static str,
 }
 
-pub const METHODS: &[Method] = &[Method {
-    tag: "server.probe",
-    route: Route::Rust(Handler::ServerProbe),
-    scope: "orchestration:read",
-}];
+const ORCHESTRATION_READ: &str = "orchestration:read";
+const FILESYSTEM_READ: &str = "filesystem:read";
+
+pub const METHODS: &[Method] = &[
+    Method {
+        tag: "server.probe",
+        route: Route::Rust(Handler::ServerProbe),
+        scope: ORCHESTRATION_READ,
+    },
+    Method {
+        tag: "server.getHostResources",
+        route: Route::Rust(Handler::Read(Read::HostResources)),
+        scope: ORCHESTRATION_READ,
+    },
+    Method {
+        tag: "filesystem.browse",
+        route: Route::Rust(Handler::Read(Read::Browse)),
+        scope: FILESYSTEM_READ,
+    },
+    Method {
+        tag: "filesystem.getMetadata",
+        route: Route::Rust(Handler::Read(Read::Metadata)),
+        scope: FILESYSTEM_READ,
+    },
+    Method {
+        tag: "projects.readFile",
+        route: Route::Rust(Handler::Read(Read::ReadFile)),
+        scope: FILESYSTEM_READ,
+    },
+    Method {
+        tag: "projects.listEntries",
+        route: Route::Rust(Handler::Read(Read::ListEntries)),
+        scope: FILESYSTEM_READ,
+    },
+    Method {
+        tag: "projects.listIgnoredFiles",
+        route: Route::Rust(Handler::Read(Read::ListIgnoredFiles)),
+        scope: FILESYSTEM_READ,
+    },
+    Method {
+        tag: "projects.searchEntries",
+        route: Route::Rust(Handler::Read(Read::SearchEntries)),
+        scope: FILESYSTEM_READ,
+    },
+    Method {
+        tag: "projects.searchContents",
+        route: Route::Rust(Handler::Read(Read::SearchContents)),
+        scope: FILESYSTEM_READ,
+    },
+];
 
 /// The method and its handler when Rust answers `tag`.
 pub fn rust_method(tag: &str) -> Option<(&'static Method, Handler)> {
@@ -49,16 +95,62 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_server_probe_is_answered_in_rust() {
-        let (method, handler) = rust_method("server.probe").unwrap();
-        assert_eq!(handler, Handler::ServerProbe);
-        assert_eq!(method.scope, "orchestration:read");
+    fn the_probe_and_the_stateless_reads_are_answered_in_rust() {
+        for (tag, expected, scope) in [
+            ("server.probe", Handler::ServerProbe, ORCHESTRATION_READ),
+            (
+                "server.getHostResources",
+                Handler::Read(Read::HostResources),
+                ORCHESTRATION_READ,
+            ),
+            (
+                "filesystem.browse",
+                Handler::Read(Read::Browse),
+                FILESYSTEM_READ,
+            ),
+            (
+                "filesystem.getMetadata",
+                Handler::Read(Read::Metadata),
+                FILESYSTEM_READ,
+            ),
+            (
+                "projects.readFile",
+                Handler::Read(Read::ReadFile),
+                FILESYSTEM_READ,
+            ),
+            (
+                "projects.listEntries",
+                Handler::Read(Read::ListEntries),
+                FILESYSTEM_READ,
+            ),
+            (
+                "projects.listIgnoredFiles",
+                Handler::Read(Read::ListIgnoredFiles),
+                FILESYSTEM_READ,
+            ),
+            (
+                "projects.searchEntries",
+                Handler::Read(Read::SearchEntries),
+                FILESYSTEM_READ,
+            ),
+            (
+                "projects.searchContents",
+                Handler::Read(Read::SearchContents),
+                FILESYSTEM_READ,
+            ),
+        ] {
+            let (method, handler) = rust_method(tag).unwrap();
+            assert_eq!(handler, expected, "{tag}");
+            assert_eq!(method.scope, scope, "{tag}");
+        }
         for forwarded in [
             "server.getConfig",
             "orchestration.subscribeShell",
             "orchestration.dispatchCommand",
             "terminal.attach",
-            "projects.searchEntries",
+            "projects.writeFile",
+            "workspace.listFolders",
+            "server.getProcessResourceHistory",
             "no.such.method",
             "",
         ] {

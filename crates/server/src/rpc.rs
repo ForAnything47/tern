@@ -18,6 +18,7 @@ use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use crate::envelope::{self, RequestKey};
 use crate::local::{self, Answer, Handler, UpstreamLink};
 use crate::proxy::Upstream;
+use crate::reads::Reads;
 use crate::routes::{self, Method};
 use crate::scopes::Credential;
 
@@ -32,6 +33,7 @@ pub struct Session {
     pub upstream: Upstream,
     /// The credential the upgrade carried, when the proxy can present it again.
     pub credential: Option<Credential>,
+    pub reads: Arc<Reads>,
 }
 
 /// A call the proxy has seen start and not yet seen end.
@@ -93,6 +95,10 @@ struct Shared {
     pings: Mutex<Vec<oneshot::Sender<()>>>,
     /// The session's scopes, read once when a Rust method is first called.
     scopes: OnceCell<Option<Vec<String>>>,
+    /// `projects.writeFile` calls upstream is running, by request, with the
+    /// folder each writes in. Upstream rescans a folder's search index
+    /// after a write; the index now lives here, so the proxy does.
+    writes: Mutex<HashMap<RequestKey, String>>,
 }
 
 impl Shared {
@@ -119,6 +125,34 @@ impl Shared {
 
     fn awaits_pong(&self) -> bool {
         !self.pings.lock().expect("pings lock").is_empty()
+    }
+
+    fn awaits_write(&self) -> bool {
+        !self.writes.lock().expect("writes lock").is_empty()
+    }
+
+    /// Remembers a forwarded `projects.writeFile` until upstream ends it.
+    fn note_write(&self, id: &RequestKey, payload: Option<&RawValue>) {
+        #[derive(serde::Deserialize)]
+        struct Write {
+            cwd: String,
+        }
+        if let Some(write) =
+            payload.and_then(|payload| serde_json::from_str::<Write>(payload.get()).ok())
+        {
+            self.writes
+                .lock()
+                .expect("writes lock")
+                .insert(id.clone(), write.cwd);
+        }
+    }
+
+    /// Rescans the written folder's indexes once a write succeeded.
+    fn finish_write(&self, id: &RequestKey, exit: Option<&str>) {
+        let cwd = self.writes.lock().expect("writes lock").remove(id);
+        if let (Some(cwd), Some("Success")) = (cwd, exit) {
+            self.session.reads.refresh(cwd);
+        }
     }
 }
 
@@ -160,6 +194,7 @@ where
         local: tokio::sync::Mutex::default(),
         pings: Mutex::default(),
         scopes: OnceCell::new(),
+        writes: Mutex::default(),
     });
 
     tokio::select! {
@@ -240,6 +275,9 @@ async fn route(text: &str, shared: &Arc<Shared>) -> Routed {
                 local.insert(id.clone(), task.abort_handle());
                 continue;
             }
+            if method == "projects.writeFile" {
+                shared.note_write(id, message.payload);
+            }
             if debug {
                 shared.calls.start(id.clone(), method);
             }
@@ -281,7 +319,7 @@ async fn serve(
 ) {
     let started = Instant::now();
     let answer = if shared.may_call(method).await {
-        local::answer(handler, payload.as_deref(), &*shared).await
+        local::answer(handler, payload.as_deref(), &*shared, &shared.session.reads).await
     } else {
         Answer::Forward
     };
@@ -289,22 +327,24 @@ async fn serve(
     if local.remove(&id).is_none() {
         return;
     }
-    match answer {
-        Answer::Value(value) => {
-            let _ = shared
-                .to_client
-                .send(Message::text(envelope::success_exit(&id, &value)))
-                .await;
+    let exit = match &answer {
+        Answer::Value(value) => Some((envelope::success_exit(&id, value), "Success")),
+        Answer::Failure(error) => Some((envelope::failure_exit(&id, error), "Failure")),
+        Answer::Forward => None,
+    };
+    match exit {
+        Some((exit, outcome)) => {
+            let _ = shared.to_client.send(Message::text(exit)).await;
             tracing::debug!(
                 method = %method.tag,
                 id = %id,
                 route = "rust",
-                outcome = "Success",
+                outcome,
                 elapsed_ms = %crate::millis(started),
                 "rpc",
             );
         }
-        Answer::Forward => {
+        None => {
             if tracing::enabled!(tracing::Level::DEBUG) {
                 shared.calls.start(id, method.tag);
             }
@@ -321,12 +361,15 @@ where
     while let Some(Ok(message)) = stream.next().await {
         match &message {
             Message::Text(text)
-                if tracing::enabled!(tracing::Level::DEBUG) || shared.awaits_pong() =>
+                if tracing::enabled!(tracing::Level::DEBUG)
+                    || shared.awaits_pong()
+                    || shared.awaits_write() =>
             {
                 for message in envelope::read_frame(text).unwrap_or_default() {
                     if message.is("Pong") {
                         shared.pong();
                     } else if let (true, Some(id)) = (message.is("Exit"), &message.id) {
+                        shared.finish_write(id, message.exit.as_deref());
                         shared
                             .calls
                             .finish(id, message.exit.as_deref().unwrap_or("unknown"));
