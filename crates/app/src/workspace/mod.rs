@@ -7,7 +7,6 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
-use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -48,7 +47,7 @@ use crate::changes_panel::{ChangesEvent, ChangesPanel};
 use crate::device_panel::{DeviceInput, DevicePanel};
 use crate::file_panel::{self, FilePanel};
 use crate::l10n::{self, t};
-use crate::look::{self, Lucide};
+use crate::look::{self, Lucide, Spinner};
 use crate::settings_page::{SettingsEvent, SettingsPage};
 use crate::thread_view::{CommandCatalog, ComposerParts, ThreadView, ThreadViewEvent};
 use crate::{
@@ -602,8 +601,19 @@ impl Workspace {
         let (backend, mut events) = Backend::start(endpoint);
         let from = key.clone();
         let follow = cx.spawn(async move |this, cx| {
-            while let Some(event) = events.recv().await {
-                let updated = this.update(cx, |this, cx| this.receive(&from, event, cx));
+            // The events that wait together are applied in one update, and
+            // the conversation rebuilds its rows once after them instead of
+            // once per stream item. The limit keeps a flood from holding off
+            // the next frame.
+            const BATCH: usize = 256;
+            let mut batch = Vec::with_capacity(BATCH);
+            while events.recv_many(&mut batch, BATCH).await > 0 {
+                let updated = this.update(cx, |this, cx| {
+                    for event in batch.drain(..) {
+                        this.receive(&from, event, cx);
+                    }
+                    this.thread_view.update(cx, |view, cx| view.flush_rows(cx));
+                });
                 if updated.is_err() {
                     // The window is gone. Dropping `events` stops the backend.
                     break;
@@ -1207,6 +1217,7 @@ impl Render for Workspace {
             })
             // Under the workspace only: the settings page has none, as in Orca.
             .when(self.settings.is_none(), |this| this.children(status_bar))
+            .children(crate::perf::frame_probe())
     }
 }
 

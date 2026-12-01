@@ -9,7 +9,6 @@ use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::message::{Message, MessageContent, MessageFooter};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
-use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -35,7 +34,7 @@ use tern_protocol::thread::{
 };
 
 use crate::l10n::{self, t};
-use crate::look::{self, Lucide};
+use crate::look::{self, Lucide, Spinner};
 use crate::prefs::{self, ChatWidth, Prefs, TextSize};
 
 pub use composer_menu::{CatalogSource, CommandCatalog};
@@ -256,6 +255,12 @@ pub struct ThreadView {
     /// Why the thread's stream ended, if it did.
     closed: Option<SharedString>,
     rows: Rc<[Row]>,
+    /// Whether stream items changed the thread since the rows were built.
+    /// Items that arrive together rebuild them once, in `flush_rows`.
+    rows_stale: bool,
+    /// How full the model's context is, read from the thread with its rows,
+    /// as reading it walks the whole conversation.
+    context: Option<tern_client::context::ContextUsage>,
     /// The steps opened to show their detail.
     expanded: Rc<HashSet<SharedString>>,
     /// The finished turns opened to show their work, by turn key.
@@ -475,6 +480,8 @@ impl ThreadView {
             thread: Thread::default(),
             closed: None,
             rows: Rc::from([]),
+            rows_stale: false,
+            context: None,
             expanded: Rc::default(),
             open_turns: HashSet::new(),
             open_groups: HashSet::new(),
@@ -607,6 +614,8 @@ impl ThreadView {
         if self.open.as_ref() != Some(thread) {
             return;
         }
+        let _span = crate::perf::span("thread item");
+        let snapshot = matches!(item, ThreadStreamItem::Snapshot { .. });
         self.thread.apply(item);
         if !self.thread.is_working() {
             self.stopping = false;
@@ -629,8 +638,20 @@ impl ThreadView {
             .retain(|request, _| pending.contains(request));
         self.question_inputs
             .retain(|(request, _), _| pending.contains(request));
-        self.set_rows(cx);
+        if snapshot {
+            self.set_rows(cx);
+            crate::perf::mark_with(|| format!("thread snapshot, {} rows", self.rows.len()));
+        } else {
+            self.rows_stale = true;
+        }
         cx.notify();
+    }
+
+    /// Rebuilds the rows after the stream items that arrived together.
+    pub fn flush_rows(&mut self, cx: &mut Context<Self>) {
+        if self.rows_stale {
+            self.set_rows(cx);
+        }
     }
 
     pub fn close(&mut self, thread: &ThreadId, reason: String, cx: &mut Context<Self>) {

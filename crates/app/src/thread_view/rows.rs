@@ -7,8 +7,12 @@ use tern_client::tool_output::ToolInput;
 use super::*;
 
 impl ThreadView {
-    /// Rebuilds the rows from the thread and tells the list which ones changed.
+    /// Rebuilds the rows, and the context meter, from the thread and tells the
+    /// list which rows changed.
     pub(super) fn set_rows(&mut self, cx: &mut Context<Self>) {
+        let _span = crate::perf::span("rows");
+        self.rows_stale = false;
+        self.context = self.thread.context_usage();
         let rewinds = self.thread.rewind_targets(self.rewind_supported);
         let summaries = self
             .thread
@@ -213,6 +217,7 @@ impl ThreadView {
         if self.open.as_ref() != Some(thread) {
             return;
         }
+        let _span = crate::perf::span("older page");
         match result {
             Ok(page) => {
                 if self.thread.apply_older(cursor, page) {
