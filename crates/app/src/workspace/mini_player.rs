@@ -17,7 +17,7 @@ use tern_devices::mini_player::{self, Edge, Players, Source};
 
 use super::right_panel::NoDragImage;
 use super::*;
-use crate::place::Place;
+use tern_devices_view::place::Place;
 
 /// What a drag on the player carries. Where it began is in [`Floating`].
 pub(super) struct PlayerDrag;
@@ -80,7 +80,7 @@ struct Gesture {
 pub(super) enum Screen {
     Device(Entity<DevicePanel>),
     #[cfg(all(target_os = "macos", debug_assertions))]
-    MacApp(Entity<crate::mac_app_panel::MacAppPanel>),
+    MacApp(Entity<tern_devices_view::mac_app_panel::MacAppPanel>),
 }
 
 impl Screen {
@@ -116,7 +116,7 @@ impl Screen {
         match self {
             Screen::Device(panel) => panel.read(cx).name(),
             #[cfg(all(target_os = "macos", debug_assertions))]
-            Screen::MacApp(_) => t(cx).mac_app.tab.into(),
+            Screen::MacApp(_) => tern_devices_view::text::t(cx).mac_app.tab.into(),
         }
     }
 
@@ -230,21 +230,21 @@ impl Workspace {
         };
         let opened = gpui_kit::open_window(options, cx, |window, cx| {
             #[cfg(target_os = "macos")]
-            crate::pop_out::stay_shown(window);
+            tern_devices_view::pop_out::stay_shown(window);
             window.on_window_should_close(cx, move |_, cx| {
                 let _ = workspace.update(cx, |this, cx| this.window_closed(cx));
                 true
             });
             // Light or dark as tern is, following the setting.
             #[cfg(target_os = "macos")]
-            crate::pop_out::set_dark(window, cx.theme().is_dark());
+            tern_devices_view::pop_out::set_dark(window, cx.theme().is_dark());
             cx.new(|cx| {
                 let mut view = ScreenView::new(screen, false, cx);
                 view._appearance = Some(cx.observe_global_in::<gpui_kit::component::Theme>(
                     window,
                     |_, window, cx| {
                         #[cfg(target_os = "macos")]
-                        crate::pop_out::set_dark(window, cx.theme().is_dark());
+                        tern_devices_view::pop_out::set_dark(window, cx.theme().is_dark());
                         #[cfg(not(target_os = "macos"))]
                         let _ = (window, cx);
                     },
@@ -718,9 +718,9 @@ impl Workspace {
                     .child({
                         let source = source.clone();
                         let label = if self.in_window(&source) {
-                            t.close_window
+                            tern_devices_view::text::t(cx).close_window
                         } else {
-                            t.open_in_window
+                            tern_devices_view::text::t(cx).open_in_window
                         };
                         look::icon_button("mini-player-window", Lucide::AppWindow, label)
                             .selected(self.in_window(&source))

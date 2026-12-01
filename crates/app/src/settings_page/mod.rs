@@ -26,8 +26,9 @@ use crate::prefs::{self, Appearance, ChatWidth, Language, Prefs, TextSize};
 use crate::provider_settings::ProvidersView;
 use crate::scheduled_tasks::ScheduledTasksView;
 use crate::workspace::{self, ServerSettingsShown};
-use crate::xcode::XcodeCheck;
 use search::Searchable;
+use tern_devices_view::text::t as devices_text;
+use tern_devices_view::xcode::XcodeCheck;
 use tern_ui::l10n::{Strings, t};
 use tern_ui::look::{self, Lucide};
 
@@ -105,13 +106,14 @@ impl Section {
         Section::Shortcuts,
     ];
 
-    fn title(self, t: &Strings) -> &'static str {
+    fn title(self, cx: &App) -> &'static str {
+        let t = t(cx);
         match self {
             Section::Appearance => t.section_appearance,
             Section::Sidebar => t.section_sidebar,
             Section::Files => t.section_files,
             Section::Notifications => t.section_notifications,
-            Section::Devices => t.section_devices,
+            Section::Devices => devices_text(cx).section_devices,
             Section::Integrations => t.section_integrations,
             Section::LocalServer => t.section_local_server,
             Section::ScheduledTasks => t.scheduled.section,
@@ -138,13 +140,14 @@ impl Section {
         }
     }
 
-    fn help(self, t: &Strings) -> &'static str {
+    fn help(self, cx: &App) -> &'static str {
+        let t = t(cx);
         match self {
             Section::Appearance => t.section_appearance_help,
             Section::Sidebar => t.section_sidebar_help,
             Section::Files => t.section_files_help,
             Section::Notifications => t.section_notifications_help,
-            Section::Devices => t.section_devices_help,
+            Section::Devices => devices_text(cx).section_devices_help,
             Section::Integrations => t.section_integrations_help,
             Section::LocalServer => t.section_local_server_help,
             Section::ScheduledTasks => t.scheduled.section_help,
@@ -227,7 +230,9 @@ fn groups(t: &Strings) -> [(&'static str, &'static [Section]); 3] {
 }
 
 /// A label, what the setting does, and words it is also found by.
-fn item_texts(item: Item, t: &Strings) -> [&'static str; 3] {
+fn item_texts(item: Item, cx: &App) -> [&'static str; 3] {
+    let t = t(cx);
+    let d = devices_text(cx);
     match item {
         Item::Theme => [
             t.setting_theme,
@@ -295,19 +300,19 @@ fn item_texts(item: Item, t: &Strings) -> [&'static str; 3] {
             t.setting_notifications_keywords,
         ],
         Item::DeviceFrame => [
-            t.setting_device_frame,
-            t.setting_device_frame_help,
-            t.setting_device_frame_keywords,
+            d.setting_device_frame,
+            d.setting_device_frame_help,
+            d.setting_device_frame_keywords,
         ],
         Item::AutoFloat => [
-            t.setting_auto_float,
-            t.setting_auto_float_help,
-            t.setting_auto_float_keywords,
+            d.setting_auto_float,
+            d.setting_auto_float_help,
+            d.setting_auto_float_keywords,
         ],
         Item::Xcode => [
-            t.setting_xcode,
-            t.setting_xcode_help,
-            t.setting_xcode_keywords,
+            d.setting_xcode,
+            d.setting_xcode_help,
+            d.setting_xcode_keywords,
         ],
         Item::Suggestions => [
             t.setting_suggestions,
@@ -515,7 +520,7 @@ impl SettingsPage {
             // unless the user is typing one.
             let path = prefs::get(cx).xcode_path.unwrap_or_default();
             this.xcode.update(cx, |xcode, cx| {
-                xcode.set_placeholder(t.xcode_automatic, window, cx);
+                xcode.set_placeholder(devices_text(cx).xcode_automatic, window, cx);
                 if !xcode.focus_handle(cx).is_focused(window) && xcode.value() != path {
                     xcode.set_value(path, window, cx);
                 }
@@ -540,7 +545,7 @@ impl SettingsPage {
         let server = cx.observe_global::<ServerSettingsShown>(|_, cx| cx.notify());
         let xcode = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(t(cx).xcode_automatic)
+                .placeholder(devices_text(cx).xcode_automatic)
                 .default_value(prefs::get(cx).xcode_path.unwrap_or_default())
         });
         let editing = cx.subscribe(&xcode, |_, input, event: &InputEvent, cx| {
@@ -548,12 +553,13 @@ impl SettingsPage {
                 let typed = input.read(cx).value().trim().to_owned();
                 let path = (!typed.is_empty()).then_some(typed);
                 if path != prefs::get(cx).xcode_path {
-                    crate::xcode::apply(path, cx);
+                    tern_devices_view::xcode::apply(path, cx);
                 }
             }
         });
-        let checked = cx.observe_global::<crate::xcode::XcodeStatus>(|_, cx| cx.notify());
-        crate::xcode::refresh(cx);
+        let checked =
+            cx.observe_global::<tern_devices_view::xcode::XcodeStatus>(|_, cx| cx.notify());
+        tern_devices_view::xcode::refresh(cx);
         let docker_path = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(t(cx).docker_cli_automatic)
@@ -953,7 +959,7 @@ impl SettingsPage {
                     .child(v_flex().gap_1().children(listed.into_iter().map(|section| {
                         let current = shown == Some(section);
                         h_flex()
-                            .id(section.title(t))
+                            .id(section.title(cx))
                             .w_full()
                             .gap_2()
                             .px_3()
@@ -983,7 +989,7 @@ impl SettingsPage {
                                 cx.notify();
                             }))
                             .child(Icon::new(section.icon()).size_4().flex_none())
-                            .child(div().min_w_0().truncate().child(section.title(t)))
+                            .child(div().min_w_0().truncate().child(section.title(cx)))
                     })))
             })
         });
@@ -1049,7 +1055,7 @@ impl SettingsPage {
     fn render_item(&self, item: Item, cx: &App) -> AnyElement {
         let t = t(cx);
         let prefs = prefs::get(cx);
-        let [label, help, _] = item_texts(item, t);
+        let [label, help, _] = item_texts(item, cx);
         let control = match item {
             Item::Theme => choices(
                 "theme",
@@ -1192,8 +1198,10 @@ impl SettingsPage {
             Item::DeviceFrame => Switch::new("device-frame")
                 .checked(prefs.device_frame)
                 .disabled(!matches!(
-                    cx.try_global::<crate::xcode::XcodeStatus>(),
-                    Some(crate::xcode::XcodeStatus(Some(XcodeCheck::Found { .. })))
+                    cx.try_global::<tern_devices_view::xcode::XcodeStatus>(),
+                    Some(tern_devices_view::xcode::XcodeStatus(Some(
+                        XcodeCheck::Found { .. }
+                    )))
                 ))
                 .on_change(|on, _, cx| prefs::set_device_frame(*on, cx))
                 .into_any_element(),
@@ -1278,80 +1286,9 @@ impl SettingsPage {
         row(label, Some(help), control, cx)
     }
 
-    /// The Xcode path: a field to type it in, a picker, a way back to
-    /// automatic, and what tern found there.
+    /// The Xcode path, as the device views draw it.
     fn render_xcode(&self, label: &'static str, help: &'static str, cx: &App) -> AnyElement {
-        let t = t(cx);
-        let theme = cx.theme();
-        let automatic = prefs::get(cx).xcode_path.is_none();
-        let status = cx
-            .try_global::<crate::xcode::XcodeStatus>()
-            .and_then(|status| status.0.clone());
-        let shown = |path: &std::path::Path| path.display().to_string();
-        let (status, failed) = match &status {
-            None => (t.xcode_checking.to_owned(), false),
-            Some(XcodeCheck::Found {
-                app,
-                version,
-                frames,
-            }) => ((t.xcode_found)(version, &shown(app), *frames), false),
-            Some(XcodeCheck::NoFrames { app }) => ((t.xcode_no_frames)(&shown(app)), true),
-            Some(XcodeCheck::NotXcode(path)) => ((t.xcode_not_xcode)(&shown(path)), true),
-            Some(XcodeCheck::Missing) => (t.xcode_missing.to_owned(), true),
-        };
-        v_flex()
-            .w_full()
-            .gap_2()
-            .py_3()
-            .border_b_1()
-            .border_color(theme.border)
-            .child(
-                v_flex()
-                    .gap_0p5()
-                    .child(div().text_sm().font_medium().child(label))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(tern_ui::look::with_code(help, cx)),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Input::new(&self.xcode).small()),
-                    )
-                    .child(
-                        Button::new("choose-xcode")
-                            .small()
-                            .outline()
-                            .label(t.choose_ellipsis)
-                            .on_click(|_, _, cx| crate::xcode::choose(cx)),
-                    )
-                    .child(
-                        Button::new("automatic-xcode")
-                            .small()
-                            .ghost()
-                            .label(t.reset_to_automatic)
-                            .disabled(automatic)
-                            .on_click(|_, _, cx| crate::xcode::apply(None, cx)),
-                    ),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(if failed {
-                        theme.danger
-                    } else {
-                        theme.muted_foreground
-                    })
-                    .child(status),
-            )
-            .into_any_element()
+        tern_devices_view::xcode::setting(&self.xcode, label, help, cx)
     }
 }
 
@@ -1364,7 +1301,7 @@ impl Render for SettingsPage {
             .into_iter()
             .map(|section| Searchable {
                 section,
-                texts: vec![section.title(t), section.help(t)],
+                texts: vec![section.title(cx), section.help(cx)],
                 items: section
                     .items()
                     .into_iter()
@@ -1379,7 +1316,7 @@ impl Render for SettingsPage {
                                     row.shown.as_str(),
                                 ]
                             }
-                            _ => item_texts(item, t).to_vec(),
+                            _ => item_texts(item, cx).to_vec(),
                         };
                         (item, texts)
                     })
@@ -1418,7 +1355,7 @@ impl Render for SettingsPage {
                 };
                 let theme = cx.theme();
                 (
-                    Some(section.title(t)),
+                    Some(section.title(cx)),
                     v_flex()
                         .w_full()
                         .max_w(px(CONTENT_WIDTH))
@@ -1431,12 +1368,12 @@ impl Render for SettingsPage {
                             v_flex()
                                 .gap_1()
                                 .pb_2()
-                                .child(div().text_sm().font_semibold().child(section.title(t)))
+                                .child(div().text_sm().font_semibold().child(section.title(cx)))
                                 .child(
                                     div()
                                         .text_xs()
                                         .text_color(theme.muted_foreground)
-                                        .child(section.help(t)),
+                                        .child(section.help(cx)),
                                 ),
                         )
                         .children(body)

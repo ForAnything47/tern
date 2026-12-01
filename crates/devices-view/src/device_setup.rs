@@ -4,7 +4,8 @@
 //! Ported from `upstream/apps/web/src/components/device/DeviceSetup.tsx` and
 //! the wizard in `upstream/apps/web/src/components/ui/wizard.tsx`.
 
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -15,8 +16,9 @@ use tern_protocol::device::{
 };
 
 use crate::device_list::{error_text, host_label, platform_text};
-use tern_backend::{Backend, DeviceCall, DeviceCallError};
-use tern_ui::l10n::t;
+use crate::text::t;
+use tern_backend::Backend;
+use tern_devices::server::{self as device_server, DeviceCall};
 use tern_ui::look::{self, Lucide};
 
 /// The setup finished: devices can open.
@@ -34,6 +36,43 @@ enum Pending {
 }
 
 pub const STEPS: usize = 3;
+
+/// The width of the setup, as upstream's wizard (`max-w-xl`).
+const SETUP_WIDTH: f32 = 576.;
+
+/// Opens `setup` in a dialog, with its steps' buttons in the footer.
+pub fn open_dialog(setup: Entity<DeviceSetup>, window: &mut Window, cx: &mut App) {
+    window.open_dialog(cx, move |dialog, _, cx| {
+        let t = t(cx);
+        let strings = t.devices;
+        let footer = setup.read(cx).footer();
+        let (back, next) = (setup.clone(), setup.clone());
+        let leading = if footer.step == 0 {
+            tern_ui::surfaces::dialog_cancel(t.cancel)
+        } else {
+            Button::new("device-setup-back")
+                .outline()
+                .label(strings.setup_back)
+                .disabled(!footer.back_enabled)
+                .on_click(move |_, _, cx| back.update(cx, |setup, cx| setup.back(cx)))
+        };
+        let last = footer.step + 1 == STEPS;
+        let action = Button::new("device-setup-next")
+            .primary()
+            .label(match (last, footer.saving) {
+                (false, _) => strings.setup_continue,
+                (true, false) => strings.setup_done,
+                (true, true) => strings.saving,
+            })
+            .disabled(!footer.next_enabled)
+            .on_click(move |_, _, cx| next.update(cx, |setup, cx| setup.next(cx)));
+        tern_ui::surfaces::dialog(dialog, cx)
+            .w(px(SETUP_WIDTH))
+            .title(strings.setup_title)
+            .child(setup.clone())
+            .footer(DialogFooter::new().child(leading).child(action))
+    });
+}
 
 pub struct DeviceSetup {
     backend: Backend,
@@ -83,11 +122,9 @@ impl DeviceSetup {
     fn run(&mut self, pending: Pending, call: DeviceCall, cx: &mut Context<Self>) {
         self.pending = Some(pending);
         self.error = None;
-        let answer = self.backend.device(call);
+        let answer = device_server::call(&self.backend, call);
         self._task = Some(cx.spawn(async move |this, cx| {
-            let result = answer
-                .await
-                .unwrap_or_else(|_| Err(DeviceCallError::Other("the connection closed".into())));
+            let result = answer.await;
             let _ = this.update(cx, |this, cx| {
                 this.pending = None;
                 match result {

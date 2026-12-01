@@ -104,10 +104,13 @@ impl Workspace {
         let panel = match &self.mac_app {
             Some(panel) => panel.clone(),
             None => {
-                let panel = cx.new(crate::mac_app_panel::MacAppPanel::new);
-                cx.subscribe(&panel, |this, _, _: &crate::place::Float, cx| {
-                    this.float(tern_devices::mini_player::Source::MacApp, cx)
-                })
+                let panel = cx.new(tern_devices_view::mac_app_panel::MacAppPanel::new);
+                cx.subscribe(
+                    &panel,
+                    |this, _, _: &tern_devices_view::place::Float, cx| {
+                        this.float(tern_devices::mini_player::Source::MacApp, cx)
+                    },
+                )
                 .detach();
                 self.mac_app = Some(panel.clone());
                 panel
@@ -386,7 +389,10 @@ impl Workspace {
                     .map_or_else(|| path.clone().into(), FilePanel::name),
             ),
             #[cfg(all(target_os = "macos", debug_assertions))]
-            PanelTab::MacApp => (IconName::Frame.into(), t(cx).mac_app.tab.into()),
+            PanelTab::MacApp => (
+                IconName::Frame.into(),
+                tern_devices_view::text::t(cx).mac_app.tab.into(),
+            ),
             #[cfg(not(all(target_os = "macos", debug_assertions)))]
             PanelTab::MacApp => (IconName::Frame.into(), SharedString::default()),
             PanelTab::Tool(ToolTab::Changes) => (IconName::FileText.into(), t(cx).changes.into()),
@@ -410,7 +416,7 @@ impl Workspace {
             PanelTab::Tool(_) => (
                 gpui_kit::assets::IconName::Smartphone.into(),
                 self.device.as_ref().map_or_else(
-                    || t(cx).devices.menu.into(),
+                    || tern_devices_view::text::t(cx).devices.menu.into(),
                     |(_, panel, _)| panel.read(cx).name(),
                 ),
             ),

@@ -20,8 +20,9 @@ use tern_protocol::device::{
 };
 use tern_protocol::ids::ThreadId;
 
-use tern_backend::{Backend, DeviceCall, DeviceCallError};
-use tern_ui::l10n::{DeviceStrings, t};
+use crate::text::{DeviceStrings, t};
+use tern_backend::Backend;
+use tern_devices::server::{self as device_server, DeviceCall, DeviceCallError};
 use tern_ui::look::{self, Lucide};
 
 /// What the list asks of the workspace.
@@ -55,6 +56,12 @@ pub struct DeviceList {
     /// The hosts whose warning shows its details.
     detailed: HashSet<String>,
     _tasks: Vec<Task<()>>,
+}
+
+impl Default for DeviceList {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl DeviceList {
@@ -111,12 +118,10 @@ impl DeviceList {
         let Some(backend) = &self.backend else {
             return;
         };
-        let answer = backend.device(call);
+        let answer = device_server::call(backend, call);
         self._tasks.retain(|task| !task.is_ready());
         self._tasks.push(cx.spawn(async move |this, cx| {
-            let result = answer
-                .await
-                .unwrap_or_else(|_| Err(DeviceCallError::Other("the connection closed".into())));
+            let result = answer.await;
             let _ = this.update(cx, |this, cx| {
                 done(this, result, cx);
                 cx.notify();

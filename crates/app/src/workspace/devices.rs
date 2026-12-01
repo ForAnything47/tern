@@ -2,19 +2,58 @@
 //! for the thread on screen, and closing what the user opened.
 
 use tern_core::panel::{PanelTab, ToolTab};
+use tern_devices::server::{self as device_server, DeviceCall, DeviceEvent, Watch};
 use tern_devices::{self as devices, DeviceKey};
 use tern_protocol::device::{DeviceCloseInput, DeviceServiceState};
 
 use super::*;
-use crate::device_list::{DeviceList, DeviceListEvent};
-use crate::device_panel::ShowDevices;
-use crate::device_setup::{DeviceSetup, SetupDone};
-use tern_backend::{DeviceCall, Watch};
-
-/// The width of the setup, as upstream's wizard (`max-w-xl`).
-const SETUP_WIDTH: f32 = 576.;
+use tern_devices_view::device_list::{DeviceList, DeviceListEvent};
+use tern_devices_view::device_panel::ShowDevices;
+use tern_devices_view::device_setup::{DeviceSetup, SetupDone};
 
 impl Workspace {
+    /// Applies what the server at `from` reported of its devices. Only the
+    /// active server's followed device reaches its panel.
+    pub(super) fn receive_device(
+        &mut self,
+        from: &ServerKey,
+        active: bool,
+        event: DeviceEvent,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            DeviceEvent::State(state) => {
+                let Some(server) = self.servers.get_mut(from) else {
+                    return;
+                };
+                server.device_state = state;
+                server.device_state_loaded = true;
+                self.device_sessions_changed(from, cx);
+                if active {
+                    self.follow_device(cx);
+                }
+            }
+            _ if !active => {}
+            DeviceEvent::Screen(device, screen) => {
+                if let Some(panel) = self.device_panel(&device) {
+                    panel.update(cx, |panel, cx| panel.set_screen(screen, cx));
+                }
+            }
+            DeviceEvent::Status(device, status) => {
+                if let Some(panel) = self.device_panel(&device) {
+                    panel.update(cx, |panel, cx| panel.set_status(status, cx));
+                }
+            }
+            #[cfg(target_os = "macos")]
+            DeviceEvent::Frame(device, frame) => {
+                // Only the panel draws again, not the rest of the window.
+                if let Some(panel) = self.device_panel(&device) {
+                    panel.update(cx, |panel, cx| panel.set_frame(frame, cx));
+                }
+            }
+        }
+    }
+
     /// The active server's devices, once it sent them.
     fn loaded_device_state(&self) -> Option<&DeviceServiceState> {
         self.servers
@@ -100,36 +139,7 @@ impl Workspace {
         })
         .detach();
         self.device_setup = setup.downgrade();
-        window.open_dialog(cx, move |dialog, _, cx| {
-            let t = t(cx);
-            let strings = t.devices;
-            let footer = setup.read(cx).footer();
-            let (back, next) = (setup.clone(), setup.clone());
-            let leading = if footer.step == 0 {
-                tern_ui::surfaces::dialog_cancel(t.cancel)
-            } else {
-                Button::new("device-setup-back")
-                    .outline()
-                    .label(strings.setup_back)
-                    .disabled(!footer.back_enabled)
-                    .on_click(move |_, _, cx| back.update(cx, |setup, cx| setup.back(cx)))
-            };
-            let last = footer.step + 1 == crate::device_setup::STEPS;
-            let action = Button::new("device-setup-next")
-                .primary()
-                .label(match (last, footer.saving) {
-                    (false, _) => strings.setup_continue,
-                    (true, false) => strings.setup_done,
-                    (true, true) => strings.saving,
-                })
-                .disabled(!footer.next_enabled)
-                .on_click(move |_, _, cx| next.update(cx, |setup, cx| setup.next(cx)));
-            tern_ui::surfaces::dialog(dialog, cx)
-                .w(px(SETUP_WIDTH))
-                .title(strings.setup_title)
-                .child(setup.clone())
-                .footer(DialogFooter::new().child(leading).child(action))
-        });
+        tern_devices_view::device_setup::open_dialog(setup, window, cx);
     }
 
     /// Whether the user opened `device` on the thread on screen.
@@ -176,7 +186,7 @@ impl Workspace {
             return;
         }
         if let Some(backend) = self.backend() {
-            backend.watch_device(wanted.clone());
+            device_server::watch(backend, wanted.clone());
         }
         self.device = wanted.map(|watch| {
             let device = watch.device.clone();
@@ -186,29 +196,35 @@ impl Workspace {
                 .iter()
                 .find(|row| row.id == device)
                 .map(|row| row.name.clone())
-                .unwrap_or_else(|| t(cx).device.into());
+                .unwrap_or_else(|| tern_devices_view::text::t(cx).device.into());
             let panel = cx.new(|cx| DevicePanel::new(name, device.clone(), watch.platform, cx));
             let input = cx.subscribe(&panel, |this, _, DeviceInput(message), _| {
                 if let Some(backend) = this.backend() {
-                    backend.device_input(message.clone());
+                    device_server::send_input(backend, message.clone());
                 }
             });
-            let float = cx.subscribe(&panel, |this, panel, _: &crate::place::Float, cx| {
-                if let Some(source) = this.device_source(&panel) {
-                    this.float(source, cx);
-                }
-            });
-            let open = cx.subscribe(&panel, |this, panel, _: &crate::place::OpenWindow, cx| {
-                if let Some(source) = this.device_source(&panel) {
-                    this.toggle_window(source, cx);
-                }
-            });
+            let float = cx.subscribe(
+                &panel,
+                |this, panel, _: &tern_devices_view::place::Float, cx| {
+                    if let Some(source) = this.device_source(&panel) {
+                        this.float(source, cx);
+                    }
+                },
+            );
+            let open = cx.subscribe(
+                &panel,
+                |this, panel, _: &tern_devices_view::place::OpenWindow, cx| {
+                    if let Some(source) = this.device_source(&panel) {
+                        this.toggle_window(source, cx);
+                    }
+                },
+            );
             let list = cx.subscribe(&panel, |this, _, _: &ShowDevices, cx| {
                 // The device stays open on the server, and the list offers
                 // to open it again.
                 this.closed_device = this.device.take().map(|(device, _, _)| device);
                 if let Some(backend) = this.backend() {
-                    backend.watch_device(None);
+                    device_server::watch(backend, None);
                 }
                 this.show_devices(cx);
                 this.sync_player(cx);
@@ -229,7 +245,7 @@ impl Workspace {
             return;
         };
         if let Some(backend) = self.backend() {
-            backend.watch_device(None);
+            device_server::watch(backend, None);
         }
         let opened = self.selected.as_ref().and_then(|thread| {
             let at = self
@@ -247,7 +263,7 @@ impl Workspace {
                         device_id: key.device_id,
                     };
                     // The session's end arrives with the next state.
-                    drop(backend.device(DeviceCall::Close(input)));
+                    drop(device_server::call(backend, DeviceCall::Close(input)));
                 }
             }
             None => self.closed_device = Some(device),
