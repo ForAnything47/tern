@@ -84,7 +84,7 @@ impl Workspace {
                 })
             })
             .collect();
-        let (theme, t) = (cx.theme(), t(cx));
+        let (theme, t) = (cx.theme(), sidebar_text(cx));
         let note = match (self.archive_loaded, groups.is_empty()) {
             (false, _) => Some(Spinner::new().small().into_any_element()),
             (true, true) => Some(
@@ -167,23 +167,28 @@ impl Workspace {
                 Button::new(SharedString::from(format!("restore-{restore_id}")))
                     .ghost()
                     .xsmall()
-                    .label(t(cx).restore)
+                    .label(sidebar_text(cx).restore)
                     .on_click(move |_, _, cx| {
                         dispatch(
                             &restore_workspace,
-                            command::unarchive_thread(restore_id.clone()),
+                            sidebar_command::unarchive_thread(restore_id.clone()),
                             cx,
                         )
                     }),
             )
             .context_menu(move |menu, _, cx| {
                 let t = t(cx);
+                let st = sidebar_text(cx);
                 let (restore, delete) = (
                     (menu_id.clone(), workspace.clone()),
                     (menu_id.clone(), title.clone(), workspace.clone()),
                 );
-                menu.item(PopupMenuItem::new(t.restore).on_click(move |_, _, cx| {
-                    dispatch(&restore.1, command::unarchive_thread(restore.0.clone()), cx)
+                menu.item(PopupMenuItem::new(st.restore).on_click(move |_, _, cx| {
+                    dispatch(
+                        &restore.1,
+                        sidebar_command::unarchive_thread(restore.0.clone()),
+                        cx,
+                    )
                 }))
                 .separator()
                 .item(

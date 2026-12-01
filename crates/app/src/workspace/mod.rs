@@ -18,13 +18,8 @@ use tern_core::menus::LinkItem;
 use tern_core::modes;
 use tern_core::notifications::Notifier;
 use tern_core::relocate::{self, Move};
-use tern_core::selection::Selection;
 use tern_core::shell::Shelves;
-use tern_core::title::{self, Outcome};
-use tern_core::undo::{self, Undos};
-use tern_core::visits::{Visit, VisitTracker};
-use tern_core::{Endpoint, Shell, archive, command, is_settled, new_thread, pin_order};
-use tern_core::{search, snooze};
+use tern_core::{Endpoint, Shell, command, is_settled, new_thread};
 use tern_git::changes::Scope;
 use tern_protocol::command::Command;
 use tern_protocol::device::DeviceServiceState;
@@ -45,6 +40,12 @@ use tern_servers_view::folder_browser::FolderBrowser;
 use tern_servers_view::local::{LocalState, local_settings_changed, look_for_local};
 use tern_servers_view::presence::Watcher;
 use tern_servers_view::text::t as servers_text;
+use tern_sidebar::command as sidebar_command;
+use tern_sidebar::selection::Selection;
+use tern_sidebar::title::{self, Outcome};
+use tern_sidebar::undo::{self, Undos};
+use tern_sidebar::visits::{Visit, VisitTracker};
+use tern_sidebar::{ShellSidebar as _, archive, pin_order, search, snooze};
 use tern_text::Locale;
 
 use crate::file_panel::{self, FilePanel};
@@ -66,6 +67,7 @@ use tern_devices_view::SetUpDevices;
 use tern_devices_view::device_panel::{DeviceInput, DevicePanel};
 use tern_git_view::changes_panel::{ChangesEvent, ChangesPanel};
 use tern_git_view::text::t as git_text;
+use tern_sidebar_view::text::t as sidebar_text;
 use tern_terminal_view::drawer::{DrawerHeight, TerminalResize};
 use tern_terminal_view::{
     CloseTerminal, NewTerminal, NextTerminal, PreviousTerminal, ToggleTerminal,
@@ -315,7 +317,6 @@ pub struct Workspace {
 impl Workspace {
     pub fn new(saved: saved::Saved, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let locale = text::locale(cx);
-        let strings = l10n::strings(locale);
         let connect_form = ConnectForm::new(locale, window, cx);
         let thread_view = cx.new(|cx| ThreadView::new(window, cx));
         // The composer shows the mode and model controls, which the
@@ -343,8 +344,8 @@ impl Workspace {
         let model_picker = model_picker::ModelPicker::new(window, cx);
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window, cx);
-        let search =
-            cx.new(|cx| InputState::new(window, cx).placeholder(strings.search_placeholder));
+        let search = cx
+            .new(|cx| InputState::new(window, cx).placeholder(sidebar_text(cx).search_placeholder));
         let language_changes = cx.observe_global_in::<prefs::Prefs>(window, |this, window, cx| {
             this.relocalize(window, cx);
             local_settings_changed(this, window, cx);
@@ -611,7 +612,7 @@ impl Workspace {
         let strings = l10n::strings(locale);
         self.connect_form.relocalize(locale, window, cx);
         self.search.update(cx, |input, cx| {
-            input.set_placeholder(strings.search_placeholder, window, cx)
+            input.set_placeholder(sidebar_text(cx).search_placeholder, window, cx)
         });
         self.git.relocalize(
             tern_git_view::text::text(locale).search_branches,

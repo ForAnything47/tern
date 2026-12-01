@@ -1,0 +1,29 @@
+[package]
+name = "tern-sidebar-view"
+description = "The sidebar's views: its thread cards, their badges and status, and the sidebar's text"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The crate's layer; see docs/crates.md.
+[package.metadata.tern]
+layer = "feature"
+feature = "sidebar"
+part = "view"
+
+[dependencies]
+gpui-kit.workspace = true
+jiff.workspace = true
+tern-core.workspace = true
+tern-protocol.workspace = true
+tern-sidebar.workspace = true
+tern-text.workspace = true
+tern-ui.workspace = true
+
+[dev-dependencies]
+# The example shows the list on a fake server's threads.
+tern-sidebar = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

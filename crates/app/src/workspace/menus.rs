@@ -3,7 +3,7 @@
 //! the menu of a project's header.
 
 use tern_core::menus::{self, LinkItem, ReadMark};
-use tern_core::sidebar::settings::Grouping;
+use tern_sidebar::settings::Grouping;
 
 use super::*;
 
@@ -98,13 +98,13 @@ impl Workspace {
             }
             PickedAction::MarkUnread => {
                 for id in bulk.mark_unread {
-                    self.send(command::mark_unread(id), cx);
+                    self.send(sidebar_command::mark_unread(id), cx);
                 }
             }
             PickedAction::Settle => self.settle_all(bulk.settle, cx),
             PickedAction::Archive => {
                 for id in bulk.archive {
-                    self.send(command::archive_thread(id), cx);
+                    self.send(sidebar_command::archive_thread(id), cx);
                 }
             }
         }
@@ -152,7 +152,7 @@ pub(super) fn picked_menu(
         return menu;
     };
     let this = this.read(cx);
-    let t = t(cx);
+    let t = sidebar_text(cx);
     let bulk = menus::bulk(this.picked_rows());
     let count = this.picked.len();
     let item = |label: String, action: PickedAction| {
@@ -221,7 +221,7 @@ pub(super) fn thread_extra_items(
                 }
             }),
             ReadMark::MarkUnread => PopupMenuItem::new(t.mark_unread).on_click(move |_, _, cx| {
-                dispatch(&workspace, command::mark_unread(id.clone()), cx)
+                dispatch(&workspace, sidebar_command::mark_unread(id.clone()), cx)
             }),
         }
     };
@@ -308,11 +308,11 @@ pub(super) fn project_menu(
     let grouping = {
         let folder = project.folder.clone();
         PopupMenu::build(window, cx, move |menu, _, cx| {
-            let t = super::t(cx);
+            let t = sidebar_text(cx);
             let sidebar = prefs::get(cx).sidebar;
             let set = sidebar
                 .grouping_overrides
-                .get(&tern_core::sidebar::groups::folder_key(&folder))
+                .get(&tern_sidebar::groups::folder_key(&folder))
                 .copied();
             let choice = |label: String, mode: Option<Grouping>| {
                 let folder = folder.clone();
@@ -340,7 +340,7 @@ pub(super) fn project_menu(
         let _ = workspace.update(cx, |this, cx| this.new_thread(id, cx));
     }))
     .item(action(t.rename, rename_project_dialog))
-    .item(PopupMenuItem::submenu(t.grouping, grouping))
+    .item(PopupMenuItem::submenu(sidebar_text(cx).grouping, grouping))
     .separator()
     .item(PopupMenuItem::new(t.copy_path).on_click(move |_, _, cx| copy_text(&folder, cx)))
     .when_some(reveal, |menu, reveal| menu.item(reveal))

@@ -144,7 +144,7 @@ impl Workspace {
                     } else {
                         tern_ui::look::Lucide::PanelLeftClose
                     },
-                    t.toggle_sidebar,
+                    sidebar_text(cx).toggle_sidebar,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.sidebar_hidden = !this.sidebar_hidden;
@@ -188,8 +188,10 @@ impl Workspace {
                                             .gap_1p5()
                                             .text_color(theme.muted_foreground)
                                             .child(
-                                                super::sidebar::project_badge(&project, cx)
-                                                    .size(px(14.)),
+                                                tern_sidebar_view::card::project_badge(
+                                                    &project, cx,
+                                                )
+                                                .size(px(14.)),
                                             )
                                             .child(div().min_w_0().truncate().child(project))
                                     }))

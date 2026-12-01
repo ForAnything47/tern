@@ -9,9 +9,10 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use gpui_kit::component::menu::ContextMenuExt as _;
-use tern_core::sidebar::row_layout::Item;
-use tern_core::sidebar::status::{self, Ago, Elapsed, Status};
-use tern_core::sidebar::{Entry, Group, Heading, SidebarSettings, View, badge, width};
+use tern_sidebar::{Entry, Group, Heading, SidebarSettings, View, width};
+use tern_sidebar_view::card::{
+    self, Card, GROUP_GAP, ROW_INSET, card_height, card_lines, heading_row,
+};
 
 use super::*;
 
@@ -80,100 +81,6 @@ impl Default for SidebarList {
 #[derive(Clone)]
 pub(super) struct SidebarResize;
 
-/// The badge colors upstream picks from, in its order, as Tailwind's 600
-/// shade for light and 400 for dark.
-const BADGE_COLORS: [(u32, u32); badge::COLORS] = [
-    (0x4b5563, 0x9ca3af),
-    (0xdc2626, 0xf87171),
-    (0xea580c, 0xfb923c),
-    (0xd97706, 0xfbbf24),
-    (0xca8a04, 0xfacc15),
-    (0x65a30d, 0xa3e635),
-    (0x16a34a, 0x4ade80),
-    (0x059669, 0x34d399),
-    (0x0d9488, 0x2dd4bf),
-    (0x0891b2, 0x22d3ee),
-    (0x0284c7, 0x38bdf8),
-    (0x2563eb, 0x60a5fa),
-    (0x4f46e5, 0x818cf8),
-    (0x7c3aed, 0xa78bfa),
-    (0x9333ea, 0xc084fc),
-    (0xc026d3, 0xe879f9),
-    (0xdb2777, 0xf472b6),
-    (0xe11d48, 0xfb7185),
-];
-
-/// A line of a card, the room between lines, and the space around them, as
-/// upstream's thread rows: 8px above and below, lines 2px apart.
-const LINE_HEIGHT: f32 = 20.;
-const LINE_GAP: f32 = 2.;
-const CARD_PADDING: f32 = 8.;
-
-/// A project's badge: its monogram on its color.
-pub(super) fn project_badge(name: &str, cx: &App) -> Div {
-    let (light, dark) = BADGE_COLORS[badge::color(name)];
-    let color: Hsla = rgb(if cx.theme().mode.is_dark() {
-        dark
-    } else {
-        light
-    })
-    .into();
-    div()
-        .flex_none()
-        .size(px(16.))
-        .rounded(px(4.))
-        .bg(color.opacity(0.14))
-        .text_color(color)
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_size(px(8.25))
-        .font_weight(FontWeight::BOLD)
-        .font_family(cx.theme().mono_font_family.clone())
-        .child(badge::monogram(name))
-}
-
-/// The pull requests a row counts: those the user did not dismiss.
-fn shown_pull_requests(thread: &ThreadShell) -> usize {
-    thread
-        .pull_requests
-        .iter()
-        .filter(|link| link.source != "stack-dismissed")
-        .count()
-}
-
-/// Whether `thread` has something to show for `item`.
-fn shows(thread: &ThreadShell, item: Item) -> bool {
-    match item {
-        Item::Branch => thread.branch.is_some(),
-        Item::PullRequest => shown_pull_requests(thread) > 0,
-        Item::Spacer => false,
-        _ => true,
-    }
-}
-
-/// How many lines `thread`'s card shows.
-fn card_lines(settings: &SidebarSettings, thread: &ThreadShell, grouped: bool) -> usize {
-    settings
-        .row_layout
-        .row_lines(grouped, |item| shows(thread, item))
-        .count()
-}
-
-/// Where a row's content starts, upstream's `--sidebar-row-content-inset`.
-const ROW_INSET: f32 = 10.;
-/// The room between a group header's icon and the project's name,
-/// upstream's `gap-2.5`.
-const GROUP_GAP: f32 = 10.;
-/// Where the content of a row in a group starts: under the project's name,
-/// past the header's inset, its 16px icon and the gap (`ps-9`).
-const GROUPED_INSET: f32 = ROW_INSET + 16. + GROUP_GAP;
-
-fn card_height(lines: usize) -> Pixels {
-    let gaps = lines.saturating_sub(1) as f32;
-    px(CARD_PADDING * 2. + LINE_HEIGHT * lines as f32 + LINE_GAP * gaps)
-}
-
 impl Workspace {
     /// The width the sidebar has now, as dragged or as set.
     pub(super) fn sidebar_width(&self, window: &Window, cx: &App) -> f32 {
@@ -213,7 +120,7 @@ impl Workspace {
                     }
             )
         });
-        (searching && none_match).then_some(t(cx).no_thread_matches)
+        (searching && none_match).then_some(sidebar_text(cx).no_thread_matches)
     }
 
     /// Asks the server for the threads whose messages match the search, once
@@ -271,7 +178,7 @@ impl Workspace {
 
     /// The active server's list as the sidebar shows it now, for the
     /// shortcuts that step through it.
-    pub(super) fn listing(&self, cx: &App) -> tern_core::sidebar::Listing {
+    pub(super) fn listing(&self, cx: &App) -> tern_sidebar::Listing {
         let prefs = prefs::get(cx);
         let query = self.search.read(cx).value();
         self.shell().sidebar(&View {
@@ -504,6 +411,7 @@ impl Workspace {
     /// row of the app's pages.
     fn render_sidebar_footer(&self, cx: &mut Context<Self>) -> Div {
         let t = t(cx);
+        let st = sidebar_text(cx);
         let theme = cx.theme();
         let connected = self.backend().is_some();
         let settled = self.sidebar.settled;
@@ -574,12 +482,12 @@ impl Workspace {
                         .w_full()
                         .gap_1()
                         .justify_between()
-                        .child(div().min_w_0().child((t.undo_notice)(action, count)))
+                        .child(div().min_w_0().child((st.undo_notice)(action, count)))
                         .child(
                             Button::new("undo-thread-action")
                                 .ghost()
                                 .xsmall()
-                                .label(t.undo_with_shortcut)
+                                .label(st.undo_with_shortcut)
                                 .on_click(
                                     cx.listener(|this, _, _, cx| this.undo_thread_action(cx)),
                                 ),
@@ -629,7 +537,7 @@ impl Workspace {
                 .font_medium()
                 .text_color(theme.muted_foreground)
                 .hover(|this| this.bg(theme.sidebar_accent.opacity(0.5)))
-                .child(div().child(t.settled))
+                .child(div().child(st.settled))
                 .child(div().flex_1())
                 .child(div().child(settled.to_string()))
                 .child(
@@ -647,9 +555,9 @@ impl Workspace {
                 }))
         });
         let archive_tooltip = if self.archive.is_some() {
-            t.back_to_threads
+            st.back_to_threads
         } else {
-            t.archived_threads
+            st.archived_threads
         };
         // Upstream's footer: 32px buttons, 4px apart.
         let icons = h_flex()
@@ -736,10 +644,13 @@ impl Workspace {
                     .child(note)
                     .into_any_element()
             }
-            Row::FoundHeading => {
-                heading_row("heading-found".into(), t(cx).in_messages.into(), None, cx)
-                    .into_any_element()
-            }
+            Row::FoundHeading => heading_row(
+                "heading-found".into(),
+                sidebar_text(cx).in_messages.into(),
+                None,
+                cx,
+            )
+            .into_any_element(),
             Row::Found { id, lines } => {
                 let Some(key) = self.servers.active_key().cloned() else {
                     return div().into_any_element();
@@ -826,7 +737,7 @@ impl Workspace {
         heading: Heading,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let t = t(cx);
+        let t = sidebar_text(cx);
         // A shelf's count, whether it is open, and where that is kept.
         type Shelf = (usize, bool, fn(&mut Shelves) -> &mut bool);
         let (label, shelf): (&str, Option<Shelf>) = match heading {
@@ -915,7 +826,7 @@ impl Workspace {
             .cursor_pointer()
             .text_sm()
             .hover(|this| this.bg(theme.sidebar_accent.opacity(0.5)))
-            .child(project_badge(&group.title, cx))
+            .child(card::project_badge(&group.title, cx))
             .child(
                 div()
                     .flex_1()
@@ -998,7 +909,6 @@ impl Workspace {
         };
         let prefs = prefs::get(cx);
         let active_server = self.servers.is_active(server);
-        let theme = cx.theme();
         let project = owner
             .shell
             .projects
@@ -1026,167 +936,30 @@ impl Workspace {
                     .and_then(|provider| provider.driver.clone())
             })
         };
-        let locale = text::locale(cx);
-        let now = Timestamp::now();
-        let row_lines = prefs
-            .sidebar
-            .row_layout
-            .row_lines(grouped, |item| shows(thread, item));
-        let pinned = thread.pinned_at.is_some();
         let selected = active_server
             && if self.picked.is_empty() {
                 self.selected.as_ref() == Some(&thread.id)
             } else {
                 self.picked.contains(&thread.id)
             };
-        let item = |item: Item, cx: &App| -> Option<AnyElement> {
-            let theme = cx.theme();
-            let muted = theme.muted_foreground;
-            Some(match item {
-                Item::Title => div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_sm()
-                    .when(working, |this| this.font_semibold())
-                    .when(!working, |this| this.font_medium())
-                    .child(thread.title.clone())
-                    .into_any_element(),
-                Item::ProjectIcon => h_flex()
-                    .flex_none()
-                    .gap_1()
-                    .child(project_badge(
-                        project.map_or("", |project| &project.title),
-                        cx,
-                    ))
-                    .when(pinned, |this| {
-                        this.child(
-                            Icon::empty()
-                                .path("icons/pin.svg")
-                                .size_3()
-                                .text_color(muted),
-                        )
-                    })
-                    .into_any_element(),
-                Item::ProjectName => div()
-                    .min_w_0()
-                    .truncate()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(project.map_or_else(String::new, |project| project.title.clone()))
-                    .into_any_element(),
-                Item::Environment => h_flex()
-                    .min_w_0()
-                    .gap_1()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(Icon::empty().path("icons/laptop.svg").size_3().flex_none())
-                    .child(div().min_w_0().truncate().child(machine.clone()))
-                    .into_any_element(),
-                Item::Branch => h_flex()
-                    .min_w_0()
-                    .gap_1()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(
-                        Icon::empty()
-                            .path("icons/git-branch.svg")
-                            .size_3()
-                            .flex_none(),
-                    )
-                    .child(div().min_w_0().truncate().child(thread.branch.clone()?))
-                    .into_any_element(),
-                Item::PullRequest => {
-                    let count = shown_pull_requests(thread);
-                    let label = match count {
-                        0 => return None,
-                        1 => thread
-                            .pull_requests
-                            .iter()
-                            .find(|link| link.source != "stack-dismissed")
-                            .map_or_else(String::new, |link| format!("#{}", link.number)),
-                        _ => format!("+{count}"),
-                    };
-                    h_flex()
-                        .flex_none()
-                        .gap_0p5()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(Icon::empty().path("icons/git-pull-request.svg").size_3())
-                        .child(label)
+        let card = card::card(
+            Card {
+                id: SharedString::from(format!("card-{}-{}", server.origin(), thread.id)),
+                thread,
+                project,
+                machine,
+                agent: &|cx| {
+                    tern_providers_view::usage::provider_icon(driver.as_deref(), 12., cx)
                         .into_any_element()
-                }
-                Item::Agents => div()
-                    .flex_none()
-                    .child(tern_providers_view::usage::provider_icon(
-                        driver.as_deref(),
-                        12.,
-                        cx,
-                    ))
-                    .into_any_element(),
-                Item::Time => time_chip(thread, now, locale, cx),
-                Item::Spacer => div().flex_1().into_any_element(),
-            })
-        };
-        let line_elements: Vec<AnyElement> = row_lines
-            .shown()
-            .map(|items| {
-                // A pin shows after the project's badge, or else first on
-                // the title's line.
-                let pin_first = pinned
-                    && !items.contains(&Item::ProjectIcon)
-                    && items.contains(&Item::Title)
-                    && !row_lines
-                        .shown()
-                        .any(|line| line.contains(&Item::ProjectIcon));
-                h_flex()
-                    .h(px(LINE_HEIGHT))
-                    .w_full()
-                    .min_w_0()
-                    .gap_1p5()
-                    .items_center()
-                    .when(pin_first, |this| {
-                        this.child(
-                            Icon::empty()
-                                .path("icons/pin.svg")
-                                .size_3()
-                                .text_color(theme.muted_foreground),
-                        )
-                    })
-                    .children(items.iter().filter_map(|&it| item(it, cx)))
-                    .into_any_element()
-            })
-            .collect();
-        let card_id = SharedString::from(format!("card-{}-{}", server.origin(), thread.id));
-        let card = v_flex()
-            .id(card_id)
-            .w_full()
-            .h(card_height(lines))
-            .justify_center()
-            .gap(px(LINE_GAP))
-            // Upstream's row: its content 10px in, 6px corners, and the
-            // selected row ringed in light (`light:ring-sidebar-border/70`).
-            // The border always keeps its room, so selecting does not move
-            // the text.
-            // In a group, the lines start under the project's name, as
-            // upstream's `ps-9`; the ring's 1px border is part of the inset.
-            .pl(px(if grouped { GROUPED_INSET } else { ROW_INSET } - 1.))
-            .pr(px(ROW_INSET - 1.))
-            .rounded(px(look::RADIUS_MD))
-            .border_1()
-            .border_color(transparent_black())
-            .cursor_pointer()
-            .when(selected, |this| {
-                this.bg(theme.sidebar_accent)
-                    .text_color(theme.sidebar_accent_foreground)
-                    .when(!theme.is_dark(), |this| {
-                        this.border_color(theme.sidebar_border.opacity(0.7))
-                    })
-            })
-            .when(!selected, |this| {
-                this.hover(|this| this.bg(theme.sidebar_accent.opacity(0.5)))
-            })
-            .children(line_elements);
+                },
+                settings: &prefs.sidebar,
+                grouped,
+                working,
+                lines,
+                selected,
+            },
+            cx,
+        );
         if !active_server {
             let target = ServerThread::new(server.clone(), thread.id.clone());
             return card
@@ -1244,101 +1017,6 @@ impl Workspace {
     }
 }
 
-/// A shelf's or a search's heading: its name and, for a shelf, its count.
-fn heading_row(
-    id: SharedString,
-    label: SharedString,
-    count: Option<usize>,
-    cx: &App,
-) -> Stateful<Div> {
-    let theme = cx.theme();
-    h_flex()
-        .id(id)
-        .w_full()
-        .h(px(26.))
-        .mt_1()
-        .px_2()
-        .gap_2()
-        .text_xs()
-        .font_medium()
-        .text_color(theme.sidebar_foreground.opacity(0.7))
-        .child(label)
-        .children(count.map(|count| {
-            div()
-                .text_color(theme.muted_foreground)
-                .child(count.to_string())
-        }))
-}
-
-/// The time's place on a card: a status chip, or how long ago the thread
-/// was active.
-fn time_chip(thread: &ThreadShell, now: Timestamp, locale: Locale, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let t = l10n::strings(locale);
-    let chip = |icon: Option<AnyElement>, label: String, color: Hsla| {
-        h_flex()
-            .flex_none()
-            .gap_1()
-            .text_xs()
-            .text_color(color)
-            .children(icon)
-            .child(label)
-            .into_any_element()
-    };
-    match Status::of(thread) {
-        Some(Status::Working(since)) => {
-            let label = match since {
-                Some(since) => format!(
-                    "{} {}",
-                    t.status_working,
-                    (t.elapsed)(Elapsed::between(since, now))
-                ),
-                None => t.status_working.to_owned(),
-            };
-            chip(
-                Some(Spinner::new().xsmall().color(theme.info).into_any_element()),
-                label,
-                theme.info,
-            )
-        }
-        Some(Status::SettingUp) => chip(
-            Some(Spinner::new().xsmall().color(theme.info).into_any_element()),
-            t.status_setting_up.into(),
-            theme.info,
-        ),
-        Some(Status::Waiting) => chip(None, t.status_waiting.into(), theme.muted_foreground),
-        Some(Status::Approval) => chip(
-            Some(dot(theme.warning).into_any_element()),
-            t.status_approval.into(),
-            theme.warning,
-        ),
-        Some(Status::Input) => chip(
-            Some(dot(theme.info).into_any_element()),
-            t.status_input.into(),
-            theme.info,
-        ),
-        Some(Status::Failed) => chip(
-            Some(dot(theme.danger).into_any_element()),
-            t.status_failed.into(),
-            theme.danger,
-        ),
-        Some(Status::Done) => chip(
-            Some(Icon::new(IconName::Check).size_3().into_any_element()),
-            t.status_done.into(),
-            theme.success,
-        ),
-        None => {
-            let ago = status::active_at(thread).map_or(Ago::Now, |at| Ago::between(at, now));
-            div()
-                .flex_none()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .child((t.ago)(ago))
-                .into_any_element()
-        }
-    }
-}
-
 /// What a thread's menu needs, read when its row is drawn.
 #[derive(Clone)]
 pub(super) struct ThreadMenu {
@@ -1365,6 +1043,7 @@ fn thread_menu(
     cx: &mut App,
 ) -> PopupMenu {
     let t = t(cx);
+    let st = sidebar_text(cx);
     let action =
         |label: &'static str,
          act: fn(ThreadId, SharedString, WeakEntity<Workspace>, &mut Window, &mut App)| {
@@ -1374,34 +1053,34 @@ fn thread_menu(
             })
         };
     let pin = if data.pinned {
-        action(t.unpin, |id, _, workspace, _, cx| {
-            dispatch(&workspace, command::unpin_thread(id), cx)
+        action(st.unpin, |id, _, workspace, _, cx| {
+            dispatch(&workspace, sidebar_command::unpin_thread(id), cx)
         })
     } else {
-        action(t.pin, |id, _, workspace, _, cx| {
+        action(st.pin, |id, _, workspace, _, cx| {
             let key = workspace
                 .upgrade()
                 .and_then(|this| pin_order::top_key(this.read(cx).shell()));
-            dispatch(&workspace, command::pin_thread(id, key), cx)
+            dispatch(&workspace, sidebar_command::pin_thread(id, key), cx)
         })
     };
     let settle = if data.settled {
-        action(t.unsettle, |id, _, workspace, _, cx| {
-            dispatch(&workspace, command::unsettle_thread(id), cx)
+        action(st.unsettle, |id, _, workspace, _, cx| {
+            dispatch(&workspace, sidebar_command::unsettle_thread(id), cx)
         })
     } else {
-        action(t.settle, |id, _, workspace, _, cx| {
+        action(st.settle, |id, _, workspace, _, cx| {
             // The workspace outlives its menus.
             let _ = workspace.update(cx, |workspace, cx| workspace.settle(id, cx));
         })
     };
-    let wake = action(t.wake, |id, _, workspace, _, cx| {
-        dispatch(&workspace, command::wake_thread(id), cx)
+    let wake = action(st.wake, |id, _, workspace, _, cx| {
+        dispatch(&workspace, sidebar_command::wake_thread(id), cx)
     });
-    let move_up = action(t.move_up, |id, _, workspace, _, cx| {
+    let move_up = action(st.move_up, |id, _, workspace, _, cx| {
         move_pin(&workspace, id, true, cx)
     });
-    let move_down = action(t.move_down, |id, _, workspace, _, cx| {
+    let move_down = action(st.move_down, |id, _, workspace, _, cx| {
         move_pin(&workspace, id, false, cx)
     });
     let (snooze_id, snooze_workspace) = (data.id.clone(), workspace.clone());
@@ -1429,11 +1108,15 @@ fn thread_menu(
                         };
                         menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
                             let until = preset.until.clone();
-                            dispatch(&workspace, command::snooze_thread(id.clone(), until), cx)
+                            dispatch(
+                                &workspace,
+                                sidebar_command::snooze_thread(id.clone(), until),
+                                cx,
+                            )
                         }))
                     })
             });
-            menu.item(PopupMenuItem::submenu(t.snooze, presets))
+            menu.item(PopupMenuItem::submenu(st.snooze, presets))
         })
         .when(!destinations.is_empty(), |menu| {
             let projects = PopupMenu::build(window, cx, move |menu, _, _| {
@@ -1447,19 +1130,19 @@ fn thread_menu(
                     }))
                 })
             });
-            menu.item(PopupMenuItem::submenu(t.move_to_project, projects))
+            menu.item(PopupMenuItem::submenu(st.move_to_project, projects))
         })
         .map(|menu| menus::thread_extra_items(menu, &data.extras, workspace, window, cx))
         .item(action(t.rename, rename_thread_dialog))
         .item(
-            action(t.regenerate_title, |id, _, workspace, _, cx| {
+            action(st.regenerate_title, |id, _, workspace, _, cx| {
                 // The workspace outlives its menus.
                 let _ = workspace.update(cx, |workspace, cx| workspace.regenerate_title(id, cx));
             })
             .disabled(data.regenerating),
         )
-        .item(action(t.archive, |id, _, workspace, _, cx| {
-            dispatch(&workspace, command::archive_thread(id), cx)
+        .item(action(st.archive, |id, _, workspace, _, cx| {
+            dispatch(&workspace, sidebar_command::archive_thread(id), cx)
         }))
         .separator()
         .item(action(t.delete_ellipsis, delete_dialog))
