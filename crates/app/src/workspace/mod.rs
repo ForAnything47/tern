@@ -2,7 +2,7 @@
 
 use gpui_kit::base::actions::{Cancel, Confirm};
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
-use gpui_kit::component::dialog::{DialogClose, DialogFooter};
+use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
@@ -54,10 +54,10 @@ use crate::{
     AddServer, CopyPullRequestNumber, FindThread, JumpToThread1, JumpToThread2, JumpToThread3,
     JumpToThread4, JumpToThread5, JumpToThread6, JumpToThread7, JumpToThread8, JumpToThread9,
     NewThread, NextThread, OpenPullRequestInNewThread, PreviousThread, RegenerateTitle,
-    SteerQueued, ToggleBranchPicker, ToggleChanges, ToggleCommandPalette, ToggleDocker,
-    ToggleFilePicker, ToggleModePicker, ToggleModelPicker, TogglePin, ToggleProjectSearch,
-    TogglePullRequest, ToggleSettle, ToggleSidebar, ToggleSuggestions, ToggleWorkspacePicker,
-    UndoThreadAction, UsePreviousWorktree,
+    StashChanges, SteerQueued, ToggleBranchPicker, ToggleChanges, ToggleCommandPalette,
+    ToggleDocker, ToggleFilePicker, ToggleModePicker, ToggleModelPicker, TogglePin,
+    ToggleProjectSearch, TogglePullRequest, ToggleSettle, ToggleSidebar, ToggleSourceControl,
+    ToggleSuggestions, ToggleWorkspacePicker, UndoThreadAction, UsePreviousWorktree,
 };
 use crate::{notifications, prefs, saved};
 
@@ -77,6 +77,7 @@ mod pull_requests;
 mod right_panel;
 mod settings;
 mod sidebar;
+mod stash;
 mod status_bar;
 mod threads;
 mod title_bar;
@@ -136,6 +137,8 @@ pub struct Workspace {
     git: git::DraftGit,
     /// The Git state of the thread on screen and the action running on it.
     thread_git: git_actions::ThreadGit,
+    /// The stashes of the thread's folder.
+    stashes: stash::ThreadStashes,
     /// The archived threads while the archive page shows in place of the
     /// conversation. Empty until they arrive.
     archive: Option<ArchivedShellSnapshot>,
@@ -376,6 +379,7 @@ impl Workspace {
             draft_overrides: new_thread::Overrides::default(),
             git,
             thread_git: git_actions::ThreadGit::default(),
+            stashes: stash::ThreadStashes::default(),
             thread_view,
             sidebar_hidden: false,
             limits_refreshing: false,
@@ -593,6 +597,7 @@ impl Workspace {
         self.draft = None;
         self.git.reset();
         self.reset_git();
+        self.stashes = stash::ThreadStashes::default();
         self.launched = None;
         self.moving_from = None;
         self.undos.clear();
@@ -612,6 +617,7 @@ impl Workspace {
         self.apply_config(cx);
         self.sync_docker(cx);
         self.sync_project_search(cx);
+        self.sync_stashes(cx);
         self.search_messages(cx);
         cx.notify();
     }
@@ -716,6 +722,7 @@ impl Workspace {
         self.sync_pull_request(cx);
         self.sync_docker(cx);
         self.sync_project_search(cx);
+        self.sync_stashes(cx);
         self.sync_git();
         cx.notify();
     }
@@ -995,6 +1002,10 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ToggleProjectSearch, window, cx| {
                 this.toggle_project_search(window, cx)
             }))
+            .on_action(
+                cx.listener(|this, _: &ToggleSourceControl, _, cx| this.toggle_source_control(cx)),
+            )
+            .on_action(cx.listener(|this, _: &StashChanges, window, cx| this.ask_stash(window, cx)))
             .on_action(cx.listener(|this, _: &CopyPullRequestNumber, _, cx| {
                 this.copy_pull_request_number(cx)
             }))

@@ -12,6 +12,7 @@ mod device_video;
 mod docker;
 mod docker_panel;
 mod file_panel;
+mod git_cli;
 mod keymap;
 mod l10n;
 mod local_server;
@@ -76,6 +77,10 @@ gpui_kit::actions!(
         /// Shows the containers of the Docker engine on this Mac beside the
         /// thread, or hides them.
         ToggleDocker,
+        /// Shows the stashes of the thread's folder beside it, or hides them.
+        ToggleSourceControl,
+        /// Asks for a message, then stashes the thread's working changes.
+        StashChanges,
         /// Copies the number of the thread's pull request.
         CopyPullRequestNumber,
         /// Checks a pull request out and opens a new thread on it.
@@ -236,6 +241,7 @@ pub(crate) fn set_menus(cx: &mut App) {
             MenuItem::action(t.toggle_sidebar, ToggleSidebar),
             MenuItem::action(t.changes, ToggleChanges),
             MenuItem::action(t.pull_request, TogglePullRequest),
+            MenuItem::action(t.source_control, ToggleSourceControl),
             MenuItem::action(t.docker, ToggleDocker),
             MenuItem::Action {
                 name: t.show_status_bar.into(),
