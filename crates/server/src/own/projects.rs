@@ -222,10 +222,10 @@ impl Row {
             "workspaceRoot": self.workspace_root,
             "repositoryIdentity": null,
             "faviconPath": self.favicon_path,
+            "projectIcon": parsed(&self.project_icon_json),
             "defaultModelSelection": parsed(&self.default_model_selection_json),
             "defaultThreadEnvMode": self.default_thread_env_mode,
             "autoPull": self.auto_pull,
-            "projectIcon": parsed(&self.project_icon_json),
             "scripts": serde_json::from_str::<Value>(&self.scripts_json).unwrap_or(json!([])),
             "trackedFolders": serde_json::from_str::<Value>(&self.tracked_folders_json)
                 .unwrap_or(json!([])),
@@ -1207,7 +1207,8 @@ mod tests {
         let db = Arc::new(Database::open(&dir.path().join("userdata")).unwrap());
         let settings = Settings::open(dir.path().join("userdata/settings.json"));
         std::fs::create_dir(dir.path().join("work")).unwrap();
-        let threads = Threads::new(db.clone(), dir.path().join("userdata"));
+        let legacy = crate::own::legacy::Legacy::new(db.clone());
+        let threads = Threads::new(db.clone(), legacy, dir.path().join("userdata"));
         (dir, Projects::new(db, settings, threads))
     }
 
