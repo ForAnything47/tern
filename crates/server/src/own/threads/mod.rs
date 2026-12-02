@@ -13,11 +13,11 @@
 //! for upstream's per-thread locks.
 
 mod command;
-mod decide;
-mod effects;
+pub(crate) mod decide;
+pub(crate) mod effects;
 mod opens;
 pub mod purge;
-mod records;
+pub(crate) mod records;
 pub(crate) mod thread;
 
 use std::path::PathBuf;
@@ -28,9 +28,11 @@ use rusqlite::{OptionalExtension, Transaction, params};
 use serde_json::{Map, Value, json};
 
 use self::command::{Command, Kind, Refused};
-use self::decide::{Plan, Refusal};
+use self::decide::{Event, Plan, Refusal};
 use self::thread::iso;
 use super::db::Database;
+use super::turns::write::{self, Domain, Writer};
+use super::turns::{Turns, intake};
 
 pub use self::decide::plan_deletion;
 
@@ -42,6 +44,8 @@ pub struct Threads {
     legacy: Arc<super::legacy::Legacy>,
     /// `userdata`, where attachments and the database live.
     state_dir: PathBuf,
+    /// What runs the turns a message starts.
+    turns: Arc<Turns>,
 }
 
 /// An error upstream's RPC encodes as a `Schema.Defect`: its name, message and cause.
@@ -270,16 +274,6 @@ fn replay(command: &Command, receipt: &Receipt) -> Outcome {
     Outcome::Accepted(receipt.result_sequence)
 }
 
-/// `IdAllocatorV2.allocate.event({ threadId, commandId })`.
-fn new_event_id(thread_id: &str, command_id: &str) -> String {
-    format!(
-        "event:thread:{}:command:{}:{}",
-        super::projects::encode_uri_component(thread_id),
-        super::projects::encode_uri_component(command_id),
-        uuid::Uuid::new_v4()
-    )
-}
-
 /// What `commit` stored.
 pub struct Committed {
     pub sequence: i64,
@@ -319,35 +313,20 @@ pub fn commit(
             undefined: Vec::new(),
         });
     }
+    let mut domains: Vec<Domain> = plan.events.iter().map(Event::domain).collect();
+    write::normalize(transaction, &mut domains)?;
+    let writer = Writer {
+        command_id: Some(command_id),
+        provider_session_id: None,
+    };
     let mut last = None;
     let mut undefined = Vec::new();
-    for event in &plan.events {
-        let mut metadata = Map::new();
-        if let Some(instance) = &event.provider_instance_id {
-            metadata.insert("providerInstanceId".into(), json!(instance));
+    for (event, domain) in plan.events.iter().zip(&domains) {
+        let sequence = write::append(transaction, domain, writer)?;
+        match &event.thread {
+            Some(projected) => thread::write(transaction, projected)?,
+            None => write::apply(transaction, domain, None)?,
         }
-        let sequence: i64 = transaction
-            .prepare_cached(
-                "INSERT INTO orchestration_events (event_id, aggregate_kind, stream_id, stream_version, \
-                 event_type, occurred_at, command_id, causation_event_id, correlation_id, actor_kind, \
-                 payload_json, metadata_json, application_event_version) \
-                 VALUES (?1, 'thread', ?2, COALESCE((SELECT MAX(stream_version) + 1 \
-                 FROM orchestration_events WHERE aggregate_kind = 'thread' AND stream_id = ?2), 0), \
-                 ?3, ?4, ?5, NULL, ?5, 'server', ?6, ?7, 2) RETURNING sequence",
-            )?
-            .query_row(
-                params![
-                    new_event_id(&event.thread_id, command_id),
-                    event.thread_id,
-                    event.kind,
-                    event.occurred_at,
-                    command_id,
-                    Value::Object(event.payload.clone()).to_string(),
-                    Value::Object(metadata).to_string(),
-                ],
-                |row| row.get(0),
-            )?;
-        thread::write(transaction, &event.thread)?;
         if !event.undefined.is_empty() {
             undefined.push((sequence, event.undefined.clone()));
         }
@@ -454,6 +433,9 @@ pub fn delete_project_threads(
             Err(Refusal::NotApplied(what)) => return Ok(Err(CascadeRefusal::NotApplied(what))),
             Err(Refusal::Dispatch(cause)) => return Ok(Err(CascadeRefusal::Failed(cause))),
             Err(Refusal::Missing) => continue,
+            Err(Refusal::Failed { message, .. }) => {
+                return Ok(Err(CascadeRefusal::Failed(message)));
+            }
         };
         let committed = commit(transaction, &child, thread_id, "thread.delete", &plan)?;
         if !committed.replayed {
@@ -487,12 +469,21 @@ impl Threads {
         db: Arc<Database>,
         legacy: Arc<super::legacy::Legacy>,
         state_dir: PathBuf,
+        turns: Arc<Turns>,
     ) -> Arc<Self> {
-        Arc::new(Self {
+        let threads = Arc::new(Self {
             db,
             legacy,
             state_dir,
-        })
+            turns: turns.clone(),
+        });
+        let weak = Arc::downgrade(&threads);
+        turns.set_effects_runner(Box::new(move |thread_id| {
+            if let Some(threads) = weak.upgrade() {
+                threads.run_effects_later(thread_id);
+            }
+        }));
+        threads
     }
 
     /// `orchestration.dispatchCommand`: `{ sequence }`, or the error upstream answers.
@@ -562,7 +553,21 @@ impl Threads {
                 return Ok(replay(command, &receipt));
             }
             let now = Timestamp::now().as_millisecond();
-            let refused = match decide::decide(transaction, command, now)? {
+            let decided = match &command.kind {
+                Kind::Create(create) => {
+                    intake::create(transaction, &command.thread_id, create, now)?
+                }
+                Kind::Message(message) => intake::message(
+                    transaction,
+                    &command.thread_id,
+                    &command.command_id,
+                    message,
+                    self.turns.as_ref(),
+                    now,
+                )?,
+                _ => decide::decide(transaction, command, now)?,
+            };
+            let refused = match decided {
                 Ok(plan) => {
                     if plan.events.is_empty() && plan.effects.is_empty() {
                         // A visit that changes nothing, or a delete of a used thread with
@@ -607,6 +612,11 @@ impl Threads {
                 Err(Refusal::NotApplied(what)) => return Ok(Outcome::NotApplied(what)),
                 Err(Refusal::Dispatch(cause)) => Cause::dispatch(command, Some(cause)),
                 Err(Refusal::Missing) => Cause::missing(&command.thread_id),
+                Err(Refusal::Failed { name, message }) => Cause {
+                    name,
+                    message,
+                    cause: None,
+                },
             };
             // `commitRejectedCommand`, with the error's own message.
             let sequence = records::latest_sequence(transaction, &command.thread_id)?;
@@ -643,7 +653,7 @@ impl Threads {
 
     /// Runs the thread's pending effects now, one at a time in the order they were queued.
     pub fn run_effects(&self, thread_id: &str) -> rusqlite::Result<()> {
-        effects::run(&self.db, &self.state_dir, thread_id)
+        effects::run(&self.db, &self.state_dir, thread_id, &self.turns)
     }
 
     pub fn db(&self) -> &Arc<Database> {
