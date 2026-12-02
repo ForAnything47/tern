@@ -9,6 +9,9 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use gpui_kit::component::menu::ContextMenuExt as _;
+use tern_board::queue::{self, Queue};
+use tern_board::work::{self, WorkRow};
+use tern_board_view::board::{self, Board};
 use tern_sidebar::{Entry, Group, Heading, SidebarSettings, View, width};
 use tern_sidebar_view::card::{
     self, Card, GROUP_GAP, ROW_INSET, card_height, card_lines, heading_row,
@@ -20,6 +23,8 @@ use super::*;
 /// did not change keeps its rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Row {
+    /// The work board, first in the list while not searching.
+    Board(WorkBoard),
     /// A server's name, while more than one is followed.
     Server(ServerKey),
     /// Why a server lists nothing yet.
@@ -39,6 +44,15 @@ pub(super) enum Row {
     },
 }
 
+/// What the work board shows: the project's threads, the queue, and
+/// whether it is open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct WorkBoard {
+    rows: Vec<WorkRow>,
+    queue: Queue,
+    open: bool,
+}
+
 /// What the rows depend on beyond the servers' news, which bumps
 /// [`Workspace::sidebar_epoch`].
 #[derive(Debug, Clone, PartialEq)]
@@ -52,6 +66,8 @@ pub(super) struct RowsKey {
     found: Vec<ThreadId>,
     /// The minute, for snoozes that end.
     minute: i64,
+    /// The work board, when it shows.
+    board: Option<WorkBoard>,
 }
 
 /// The sidebar's list and what it shows.
@@ -201,6 +217,16 @@ impl Workspace {
             .into_iter()
             .map(|thread| thread.id.clone())
             .collect();
+        // While searching, the list is about the matches.
+        let board = query
+            .trim()
+            .is_empty()
+            .then(|| WorkBoard {
+                rows: self.work_rows(),
+                queue: self.work_queue.clone(),
+                open: prefs.work_board_open,
+            })
+            .filter(|board| board::shows(&board.rows, &board.queue));
         let key = RowsKey {
             epoch: self.sidebar_epoch,
             active: self.servers.active_key().cloned(),
@@ -210,13 +236,14 @@ impl Workspace {
             collapsed: prefs.collapsed_groups.clone(),
             found,
             minute: now.as_second() / 60,
+            board,
         };
         if self.sidebar.key.as_ref() == Some(&key) {
             return;
         }
         let shelves = self.shelves_shown(&key.query);
         let several = self.servers.len() > 1;
-        let mut rows = Vec::new();
+        let mut rows: Vec<Row> = key.board.clone().map(Row::Board).into_iter().collect();
         let mut settled = 0;
         for (server_key, server) in self.servers.iter() {
             if several {
@@ -405,6 +432,56 @@ impl Workspace {
                         }
                     })),
             )
+    }
+
+    /// The threads of the project on screen as the work board lists them.
+    fn work_rows(&self) -> Vec<WorkRow> {
+        // A debug build run with `TERN_FAKE_WORK_BOARD` set shows a thread
+        // in each state, to see the board without a server that has them.
+        #[cfg(debug_assertions)]
+        if std::env::var_os("TERN_FAKE_WORK_BOARD").is_some() {
+            let threads = tern_board::testing::threads(Timestamp::now());
+            let project = ProjectId(tern_board::testing::PROJECT.into());
+            return work::rows(&threads, &project, tern_git::pull_request::current);
+        }
+        let Some(project) = self.project_here() else {
+            return Vec::new();
+        };
+        work::rows(
+            &self.shell().threads,
+            &project.id,
+            tern_git::pull_request::current,
+        )
+    }
+
+    /// The work board at the top of the list: where the project's threads
+    /// stand, then the queue.
+    fn render_work_board(&self, work: &WorkBoard, cx: &mut Context<Self>) -> AnyElement {
+        let workspace = cx.weak_entity();
+        let on_open = Rc::new(move |id: &ThreadId, _: &mut Window, cx: &mut App| {
+            let id = id.clone();
+            let _ = workspace.update(cx, |this, cx| {
+                if this.shell().threads.iter().any(|thread| thread.id == id) {
+                    this.select(Some(id), cx);
+                }
+            });
+        });
+        let on_toggle = Rc::new(|_: &mut Window, cx: &mut App| {
+            let open = prefs::get(cx).work_board_open;
+            prefs::set_work_board_open(!open, cx);
+        });
+        board::board(
+            Board {
+                rows: &work.rows,
+                queue: &work.queue,
+                open: work.open,
+                selected: self.selected.as_ref(),
+                on_open,
+                on_toggle,
+            },
+            cx,
+        )
+        .unwrap_or_else(|| div().into_any_element())
     }
 
     /// The footer: news and errors, the servers, the settled threads, and a
@@ -634,6 +711,7 @@ impl Workspace {
             return div().into_any_element();
         };
         match row {
+            Row::Board(work) => self.render_work_board(&work, cx),
             Row::Server(key) => self.render_server_row(&key, cx),
             Row::ServerNote(key) => {
                 let note = self
@@ -1158,4 +1236,37 @@ fn thread_menu(
 fn move_pin(workspace: &WeakEntity<Workspace>, thread: ThreadId, up: bool, cx: &mut App) {
     // The workspace outlives its menus.
     let _ = workspace.update(cx, |workspace, cx| workspace.move_pin(&thread, up, cx));
+}
+
+/// Reads the work queue's file when it changes, off the UI thread, and
+/// hands it to the workspace.
+pub(super) fn watch_work_queue(cx: &mut Context<Workspace>) -> Task<()> {
+    cx.spawn(async move |this, cx| {
+        let Some(path) = queue::path() else {
+            return;
+        };
+        let mut watch = queue::Watch::default();
+        loop {
+            let file = path.clone();
+            let (back, read) = cx
+                .background_spawn(async move {
+                    let read = watch.changed(&file).then(|| Queue::read(&file));
+                    (watch, read)
+                })
+                .await;
+            watch = back;
+            let alive = this.update(cx, |this, cx| {
+                if let Some(read) = read
+                    && this.work_queue != read
+                {
+                    this.work_queue = read;
+                    cx.notify();
+                }
+            });
+            if alive.is_err() {
+                break;
+            }
+            cx.background_executor().timer(queue::POLL).await;
+        }
+    })
 }
