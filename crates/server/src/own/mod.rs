@@ -12,7 +12,9 @@
 //! bridge's settings, `projects.mutate` (`projects`), the thread commands
 //! of `orchestration.dispatchCommand` (`threads`), and
 //! `orchestration.subscribeThread` with the thread history route (`reads`,
-//! `http`), each importing a pending V1 transcript first (`legacy`). Every other method
+//! `http`), each importing a pending V1 transcript first (`legacy`), and
+//! `orchestration.getTurnItem`, `orchestration.getArchivedShellSnapshot` and
+//! `orchestration.searchThreads` with project enrichment (`shell`). Every other method
 //! is answered as upstream answers a method it does not have. Sessions are
 //! not issued yet (PR 14): own mode prints a token at start and accepts only
 //! sockets that present it.
@@ -27,6 +29,7 @@ pub mod lock;
 pub mod projects;
 pub mod reads;
 pub mod settings;
+pub mod shell;
 mod socket;
 pub mod threads;
 
@@ -50,6 +53,8 @@ use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 
 use crate::bridge;
 use crate::proxy::Body;
+use crate::shadow::enrich::{self, Enrichment};
+use crate::shadow::identity;
 pub use settings::Settings;
 
 /// What own mode serves from one base folder.
@@ -63,6 +68,7 @@ pub struct Own {
     pub projects: Arc<projects::Projects>,
     pub threads: Arc<threads::Threads>,
     pub reads: Arc<reads::Reads>,
+    pub shell: Arc<shell::Shell>,
     pub legacy: Arc<legacy::Legacy>,
     _lock: lock::OwnerLock,
 }
@@ -95,6 +101,17 @@ impl Own {
         cwd: impl Into<PathBuf>,
         token: String,
     ) -> Result<Arc<Self>, OpenError> {
+        Self::open_with(base_dir, cwd, token, identity::Tools::system())
+    }
+
+    /// [`open`](Self::open), with the Git and ssh that look up repository identities, so tests
+    /// can give them a scratch home.
+    pub fn open_with(
+        base_dir: impl Into<PathBuf>,
+        cwd: impl Into<PathBuf>,
+        token: String,
+        tools: identity::Tools,
+    ) -> Result<Arc<Self>, OpenError> {
         let base_dir = base_dir.into();
         let state = state_dir(&base_dir);
         let lock = lock::acquire(&state).map_err(OpenError::Lock)?;
@@ -102,8 +119,15 @@ impl Own {
         let settings = Settings::open(state.join("settings.json"));
         let legacy = legacy::Legacy::new(db.clone());
         let threads = threads::Threads::new(db.clone(), legacy.clone(), state.clone());
-        let projects = projects::Projects::new(db.clone(), settings.clone(), threads.clone());
+        let enrichment = Enrichment::new(enrich::Settled(tools));
+        let projects = projects::Projects::new(
+            db.clone(),
+            settings.clone(),
+            threads.clone(),
+            enrichment.clone(),
+        );
         let reads = reads::Reads::new(db.clone(), legacy.clone());
+        let shell = shell::Shell::new(db.clone(), legacy.clone(), enrichment);
         Ok(Arc::new(Self {
             base_dir,
             cwd: cwd.into(),
@@ -113,6 +137,7 @@ impl Own {
             projects,
             threads,
             reads,
+            shell,
             legacy,
             _lock: lock,
         }))
