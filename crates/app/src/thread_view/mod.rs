@@ -9,7 +9,6 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::message::{Message, MessageContent, MessageFooter};
-use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -22,7 +21,7 @@ use tern_composer_view::text as composer_text;
 use tern_conversation::mcp::{NoticeState, Notices};
 use tern_conversation::questions::{self, Draft};
 use tern_conversation::timeline::{Detail, Tone, Work, WorkStatus};
-use tern_conversation::user_message::{self, Attribution, SteerMark};
+use tern_conversation::user_message::{self, Attribution, Fold, SteerMark};
 use tern_conversation::work_log::{self, Action};
 use tern_conversation::{Author, Thread};
 use tern_core::command;
@@ -42,6 +41,7 @@ use crate::l10n;
 use crate::prefs::{self, ChatWidth, Prefs, TextSize};
 use tern_conversation_view::text::{self as conversation_text, t};
 use tern_ui::look::{self, Lucide, Spinner};
+use tern_ui::scroller::{Scroller, ScrollerState};
 use tern_ui::text;
 
 #[cfg(debug_assertions)]
@@ -331,7 +331,7 @@ pub struct ThreadView {
     requested: HashSet<TurnItemId>,
     /// The output of running commands opened to show it, as it streams.
     live_output: HashMap<TurnItemId, (CommandOutput, CommandText)>,
-    scroller: Entity<MessageScrollerState>,
+    scroller: Entity<ScrollerState>,
     composer: Entity<TextareaState>,
     /// The open thread as the shell has it, for the usage-limit notice.
     shell_thread: Option<tern_protocol::shell::ThreadShell>,
@@ -345,6 +345,8 @@ pub struct ThreadView {
     queued_edit: Option<queue::QueuedEdit>,
     /// Whether a long queue shows all its messages.
     queue_show_all: bool,
+    /// The folded queued messages the user opened, by the run they start.
+    queue_open: HashSet<RunId>,
     /// What became of an edit whose message left the queue.
     queue_notice: Option<SharedString>,
     /// Images and files to send with the next message.
@@ -558,7 +560,7 @@ impl ThreadView {
                     _ => {}
                 },
             );
-        let scroller = cx.new(|cx| MessageScrollerState::new(0, cx));
+        let scroller = cx.new(|cx| ScrollerState::new(0, cx));
         // The scroller tells its observers of every scroll, which is the
         // moment to see whether the top is near.
         let scrolling = cx.observe(&scroller, |this, _, cx| {
@@ -612,6 +614,7 @@ impl ThreadView {
             attach_error: None,
             queued_edit: None,
             queue_show_all: false,
+            queue_open: HashSet::new(),
             queue_notice: None,
             attachments: attach::Attachments::default(),
             sent_images: attach::SentImages::default(),
@@ -725,6 +728,7 @@ impl ThreadView {
         self.cancel_queued_edit(cx);
         self.queue_notice = None;
         self.queue_show_all = false;
+        self.queue_open.clear();
         self.open = thread;
         self.draft = None;
         self.command_error = None;
