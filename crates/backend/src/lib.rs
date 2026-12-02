@@ -10,11 +10,12 @@
 //! reach the UI as [`Event::Feature`].
 
 use std::any::{Any, TypeId};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
 use futures_util::stream::{BoxStream, SelectAll, StreamExt as _};
 use jiff::Timestamp;
 use serde::Serialize;
@@ -25,8 +26,7 @@ use tern_core::{ConnectError, Connection, Endpoint, RpcError, Subscription};
 use tern_protocol::activity::REPORT_CLIENT_ACTIVITY;
 use tern_protocol::attachments::{
     AssetUrl, Attachment, CREATE_ASSET_URL, CREATE_UPLOAD_URL, CreateAssetUrlInput,
-    CreateUploadUrlInput, FileUpload, ImageUpload, PERSIST_CHAT_ATTACHMENTS,
-    PersistChatAttachments, PersistedAttachments, UploadUrl, file_attachment,
+    CreateUploadUrlInput, ImageUpload, UploadUrl, file_attachment, image_attachment,
 };
 use tern_protocol::command::{
     Command, ContextRecord, DISPATCH_COMMAND, DispatchResult, LAUNCH_THREAD, LaunchResult,
@@ -119,6 +119,8 @@ pub enum Event {
     ThreadClosed(ThreadId, String),
     /// The server refused a command, with the reason.
     CommandFailed(String),
+    /// A message, or the thread it starts, was not sent, with the reason.
+    SendFailed(MessageId, String),
     /// The server started this thread.
     Launched(ThreadId),
     /// What the server can run, sent first on each connection.
@@ -228,6 +230,8 @@ enum Request {
     /// to send before it, each once the one before it went through.
     Dispatch(Command, Vec<Outgoing>, Vec<Command>),
     Launch(Box<LaunchThread>, Vec<Outgoing>),
+    /// Answers to questions, with the files attached to each by question id.
+    Answer(Command, Vec<(String, Vec<Outgoing>)>),
     LoadAttachment(String),
     MutateProject(ProjectMutation),
     GetTurnItem(ThreadId, TurnItemId),
@@ -450,6 +454,12 @@ impl Backend {
         let _ = self
             .requests
             .send(Request::Dispatch(command, attachments, before));
+    }
+
+    /// Answers questions with `command`, once the files attached to each
+    /// answer, by question id, are stored and attached to it.
+    pub fn answer(&self, command: Command, attachments: Vec<(String, Vec<Outgoing>)>) {
+        let _ = self.requests.send(Request::Answer(command, attachments));
     }
 
     /// Fetches a stored attachment's bytes, to show an image a message
@@ -1394,15 +1404,8 @@ async fn session(
                     let events = events.clone();
                     let endpoint = endpoint.clone();
                     tokio::spawn(async move {
-                        // Stored under the thread's id before the thread exists, as the web does.
-                        let stored = persist(
-                            &connection,
-                            &endpoint,
-                            launch.thread_id.clone(),
-                            launch.initial_message.message_id.clone(),
-                            images,
-                        )
-                        .await;
+                        let message = launch.initial_message.message_id.clone();
+                        let stored = persist(&connection, &endpoint, images).await;
                         match stored {
                             Ok((stored, records)) => {
                                 let message = &mut launch.initial_message;
@@ -1410,7 +1413,7 @@ async fn session(
                                 add_records(&mut message.context, records);
                             }
                             Err(error) => {
-                                let _ = events.send(Event::CommandFailed(error.to_string()));
+                                let _ = events.send(Event::SendFailed(message, error));
                                 return;
                             }
                         }
@@ -1419,7 +1422,7 @@ async fn session(
                             .await
                         {
                             Ok(result) => Event::Launched(result.thread_id),
-                            Err(error) => Event::CommandFailed(error.to_string()),
+                            Err(error) => Event::SendFailed(message, error.to_string()),
                         };
                         let _ = events.send(event);
                     });
@@ -1430,29 +1433,30 @@ async fn session(
                     let events = events.clone();
                     let endpoint = endpoint.clone();
                     tokio::spawn(async move {
+                        // A message that does not go says so by its id, so
+                        // the composer can take it back.
+                        let message = match &command {
+                            Command::MessageDispatch { message_id, .. } => Some(message_id.clone()),
+                            _ => None,
+                        };
+                        let failed = |error: String| match &message {
+                            Some(message) => Event::SendFailed(message.clone(), error),
+                            None => Event::CommandFailed(error),
+                        };
                         if let Command::MessageDispatch {
-                            thread_id,
-                            message_id,
                             attachments,
                             context,
                             ..
                         } = &mut command
                         {
-                            let stored = persist(
-                                &connection,
-                                &endpoint,
-                                thread_id.clone(),
-                                message_id.clone(),
-                                images,
-                            )
-                            .await;
+                            let stored = persist(&connection, &endpoint, images).await;
                             match stored {
                                 Ok((stored, records)) => {
                                     *attachments = stored;
                                     add_records(context, records);
                                 }
                                 Err(error) => {
-                                    let _ = events.send(Event::CommandFailed(error.to_string()));
+                                    let _ = events.send(failed(error));
                                     return;
                                 }
                             }
@@ -1462,8 +1466,46 @@ async fn session(
                                 .call::<DispatchResult>(DISPATCH_COMMAND, first)
                                 .await;
                             if let Err(error) = result {
-                                let _ = events.send(Event::CommandFailed(error.to_string()));
+                                let _ = events.send(failed(error.to_string()));
                                 return;
+                            }
+                        }
+                        let result = connection
+                            .call::<DispatchResult>(DISPATCH_COMMAND, command)
+                            .await;
+                        if let Err(error) = result {
+                            let _ = events.send(failed(error.to_string()));
+                        }
+                    });
+                }
+                Request::Answer(mut command, attached) => {
+                    let connection = connection.clone();
+                    let events = events.clone();
+                    let endpoint = endpoint.clone();
+                    tokio::spawn(async move {
+                        if let Command::RuntimeRequestRespond {
+                            attachments_by_question_id,
+                            ..
+                        } = &mut command
+                        {
+                            let mut by_question = BTreeMap::new();
+                            for (question, outgoing) in attached {
+                                // Uploaded as a message's are; the answer
+                                // claims them.
+                                let stored = persist(&connection, &endpoint, outgoing).await;
+                                match stored {
+                                    Ok((stored, _)) if !stored.is_empty() => {
+                                        by_question.insert(question, stored);
+                                    }
+                                    Ok(_) => {}
+                                    Err(error) => {
+                                        let _ = events.send(Event::CommandFailed(error));
+                                        return;
+                                    }
+                                }
+                            }
+                            if !by_question.is_empty() {
+                                *attachments_by_question_id = Some(by_question);
                             }
                         }
                         let result = connection
@@ -1493,49 +1535,24 @@ fn add_records(context: &mut Option<MessageContext>, records: Vec<ContextRecord>
         .extend(records);
 }
 
-/// Stores what goes with a message and returns what to attach to it, in the
-/// order it was attached, with the records of its chips: images inline with
-/// `assets.persistChatAttachments`, other files each uploaded to a URL the
-/// server hands out. Nothing to store is nothing to attach.
+/// Uploads what goes with a message and returns what the message carries, in
+/// the order it was attached, with the records of its chips. Each image or
+/// file goes to a URL the server hands out, as upstream does when the server
+/// takes uploads: inline, an image rides the connection as one frame a third
+/// larger than itself, and everything else on it waits behind that frame.
+/// Nothing to upload is nothing to attach.
 async fn persist(
     connection: &Connection,
     endpoint: &Endpoint,
-    thread_id: ThreadId,
-    message_id: MessageId,
     outgoing: Vec<Outgoing>,
 ) -> Result<(Vec<serde_json::Value>, Vec<ContextRecord>), String> {
     let (attachments, chips): (Vec<Attachment>, Vec<_>) = outgoing
         .into_iter()
         .map(|outgoing| (outgoing.attachment, outgoing.chip))
         .unzip();
-    let images: Vec<ImageUpload> = attachments
-        .iter()
-        .filter_map(|attachment| match attachment {
-            Attachment::Image(image) => Some(image.clone()),
-            Attachment::File(_) => None,
-        })
-        .collect();
-    let mut stored_images = if images.is_empty() {
-        Vec::new()
-    } else {
-        let input = PersistChatAttachments {
-            thread_id,
-            message_id,
-            attachments: images,
-        };
-        let stored: PersistedAttachments = connection
-            .call(PERSIST_CHAT_ATTACHMENTS, input)
-            .await
-            .map_err(|error| error.to_string())?;
-        stored.attachments
-    }
-    .into_iter();
     let mut stored = Vec::with_capacity(attachments.len());
     for attachment in attachments {
-        match attachment {
-            Attachment::Image(_) => stored.extend(stored_images.next()),
-            Attachment::File(file) => stored.push(upload(connection, endpoint, file).await?),
-        }
+        stored.push(upload(connection, endpoint, attachment).await?);
     }
     let records = context_records(chips, &stored);
     Ok((stored, records))
@@ -1583,16 +1600,28 @@ async fn attachment_bytes(
 async fn upload(
     connection: &Connection,
     endpoint: &Endpoint,
-    file: FileUpload,
+    attachment: Attachment,
 ) -> Result<serde_json::Value, String> {
+    let name = attachment.name().to_owned();
+    let (input, image) = match &attachment {
+        Attachment::Image(image) => (
+            CreateUploadUrlInput::image(image),
+            Some(image_bytes(image).ok_or_else(|| format!("{name}: the image could not be read"))?),
+        ),
+        Attachment::File(file) => (CreateUploadUrlInput::file(file), None),
+    };
     let url: UploadUrl = connection
-        .call(CREATE_UPLOAD_URL, CreateUploadUrlInput::file(&file))
+        .call(CREATE_UPLOAD_URL, input)
         .await
-        .map_err(|error| format!("{}: {error}", file.name))?;
+        .map_err(|error| format!("{name}: {error}"))?;
     let target = format!("{}{}", http_origin(&endpoint.origin), url.relative_url);
     let token = endpoint.bearer_token.clone();
     // ureq blocks, so the upload runs off the runtime's threads.
-    let file = tokio::task::spawn_blocking(move || {
+    let attachment = tokio::task::spawn_blocking(move || {
+        let (mime_type, bytes) = match &attachment {
+            Attachment::Image(upload) => (&upload.mime_type, image.as_deref().unwrap_or_default()),
+            Attachment::File(file) => (&file.mime_type, &file.bytes[..]),
+        };
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .build()
@@ -1600,21 +1629,26 @@ async fn upload(
         let response = agent
             .post(&target)
             .header("authorization", &format!("Bearer {token}"))
-            .header("content-type", &file.mime_type)
-            .send(&file.bytes[..])
-            .map_err(|error| format!("{}: {error}", file.name))?;
+            .header("content-type", mime_type)
+            .send(bytes)
+            .map_err(|error| format!("{name}: {error}"))?;
         if !response.status().is_success() {
-            return Err(format!(
-                "{}: the upload answered {}",
-                file.name,
-                response.status()
-            ));
+            return Err(format!("{name}: the upload answered {}", response.status()));
         }
-        Ok(file)
+        Ok(attachment)
     })
     .await
     .map_err(|error| error.to_string())??;
-    Ok(file_attachment(&url.attachment_id, &file))
+    Ok(match &attachment {
+        Attachment::Image(image) => image_attachment(&url.attachment_id, image),
+        Attachment::File(file) => file_attachment(&url.attachment_id, file),
+    })
+}
+
+/// The bytes of an image the composer read into a data URL.
+fn image_bytes(image: &ImageUpload) -> Option<Vec<u8>> {
+    let (_, data) = image.data_url.split_once(";base64,")?;
+    base64::engine::general_purpose::STANDARD.decode(data).ok()
 }
 
 /// Reads the page of `thread` before `cursor`. The server serves it over

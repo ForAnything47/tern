@@ -28,8 +28,9 @@ pub enum Command {
         thread_id: ThreadId,
         message_id: MessageId,
         text: String,
-        /// Attachments the server already stored, as
-        /// [`PERSIST_CHAT_ATTACHMENTS`](crate::attachments::PERSIST_CHAT_ATTACHMENTS) returned them.
+        /// Attachments already uploaded, as
+        /// [`image_attachment`](crate::attachments::image_attachment) and
+        /// [`file_attachment`](crate::attachments::file_attachment) describe them.
         attachments: Vec<Value>,
         /// What the text's context links, such as an image's chip, refer to.
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -256,6 +257,10 @@ pub enum Command {
         /// Keyed by question id. A skipped optional question has no entry.
         #[serde(skip_serializing_if = "Option::is_none")]
         answers: Option<BTreeMap<String, UserInputAnswer>>,
+        /// The files attached to the answers, keyed by question id, as the
+        /// server stored them.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        attachments_by_question_id: Option<BTreeMap<String, Vec<Value>>>,
     },
 }
 

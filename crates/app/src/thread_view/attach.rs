@@ -55,6 +55,17 @@ impl ThreadView {
         if sources.is_empty() || !self.can_attach() {
             return;
         }
+        // A question that takes only its options, or that no longer takes an
+        // answer, takes no files, as upstream's.
+        if let Some(active) = self.active_question()
+            && (active.question.allow_custom_answer == Some(false)
+                || !active.can_respond
+                || self.responding.contains(&active.request))
+        {
+            self.attach_error = Some(t(cx).question_takes_no_files.into());
+            cx.notify();
+            return;
+        }
         let text = self.composer.read(cx).value().to_string();
         let mut chips = Vec::new();
         let mut jobs = Vec::new();
@@ -217,8 +228,14 @@ impl ThreadView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Its draft may have been put away meanwhile.
-        if let Some(staged) = self.drafts.attachments_mut().find(|staged| staged.id == id) {
+        // Its draft, or the answer to another question, may have been put
+        // away meanwhile.
+        if let Some(staged) = self
+            .drafts
+            .attachments_mut()
+            .chain(self.question_attachments.values_mut().flatten())
+            .find(|staged| staged.id == id)
+        {
             staged.complete(result, preview);
             return;
         }
@@ -587,21 +604,22 @@ impl ThreadView {
     ) {
         let image = result
             .ok()
-            .and_then(|bytes| {
-                let ratio = image::ImageReader::new(Cursor::new(&bytes))
-                    .with_guessed_format()
-                    .ok()?
-                    .into_dimensions()
-                    .ok()
-                    .filter(|(_, height)| *height > 0)
-                    .map(|(width, height)| width as f32 / height as f32)
-                    .unwrap_or(1.);
-                Some(SentImage::Ready(preview(&bytes)?, ratio))
-            })
+            .and_then(|bytes| Some(SentImage::Ready(preview(&bytes)?, ratio(&bytes))))
             .unwrap_or(SentImage::Failed);
         self.sent_images.borrow_mut().insert(id.into(), image);
         cx.notify();
     }
+}
+
+/// The width over the height of the image in `bytes`, or 1 when unknown.
+pub(super) fn ratio(bytes: &[u8]) -> f32 {
+    image::ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()
+        .and_then(|reader| reader.into_dimensions().ok())
+        .filter(|(_, height)| *height > 0)
+        .map(|(width, height)| width as f32 / height as f32)
+        .unwrap_or(1.)
 }
 
 /// Which corners of a cell are the shape's, rounded: top left, top right,
