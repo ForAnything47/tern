@@ -19,6 +19,8 @@ use gpui_kit::*;
 use tern_composer::dispatch::FollowUp;
 use tern_conversation::file_links::OpenWith;
 use tern_docker::{self as docker, Version};
+use tern_notifications::mode::NotificationMode;
+use tern_protocol::server::SettingsPatch;
 use tern_sidebar::row_layout::{Item as RowItem, Line};
 use tern_sidebar::settings::{Grouping, ProjectSort, ThreadSort};
 
@@ -54,6 +56,7 @@ enum Section {
     ScheduledTasks,
     Providers,
     Ai,
+    UsageLimits,
     Shortcuts,
 }
 
@@ -81,6 +84,8 @@ enum Item {
     Suggestions,
     SkillsInSlashMenu,
     FollowUp,
+    AutoResumeLimited,
+    SnoozeLimited,
     GitCli,
     DockerCli,
     LocalAutoConnect,
@@ -102,7 +107,7 @@ enum Item {
 }
 
 impl Section {
-    const ALL: [Section; 11] = [
+    const ALL: [Section; 12] = [
         Section::Appearance,
         Section::Sidebar,
         Section::Files,
@@ -113,6 +118,7 @@ impl Section {
         Section::ScheduledTasks,
         Section::Providers,
         Section::Ai,
+        Section::UsageLimits,
         Section::Shortcuts,
     ];
 
@@ -129,6 +135,7 @@ impl Section {
             Section::ScheduledTasks => scheduled_text(cx).section,
             Section::Providers => providers_text(cx).providers.section,
             Section::Ai => t.section_ai,
+            Section::UsageLimits => t.section_usage_limits,
             Section::Shortcuts => t.section_shortcuts,
         }
     }
@@ -146,6 +153,7 @@ impl Section {
             Section::ScheduledTasks => Lucide::CalendarClock,
             Section::Providers => Lucide::Bot,
             Section::Ai => Lucide::Sparkles,
+            Section::UsageLimits => Lucide::Gauge,
             Section::Shortcuts => Lucide::Keyboard,
         }
     }
@@ -163,6 +171,7 @@ impl Section {
             Section::ScheduledTasks => scheduled_text(cx).section_help,
             Section::Providers => providers_text(cx).providers.section_help,
             Section::Ai => t.section_ai_help,
+            Section::UsageLimits => t.section_usage_limits_help,
             Section::Shortcuts => t.section_shortcuts_help,
         }
     }
@@ -208,6 +217,7 @@ impl Section {
                 Item::ClaudeReturnToHigher,
             ],
             Section::Ai => vec![Item::Suggestions, Item::SkillsInSlashMenu, Item::FollowUp],
+            Section::UsageLimits => vec![Item::AutoResumeLimited, Item::SnoozeLimited],
             Section::Shortcuts => (0..crate::keymap::SHORTCUTS.len())
                 .map(Item::Shortcut)
                 .collect(),
@@ -236,6 +246,7 @@ fn groups(t: &Strings) -> [(&'static str, &'static [Section]); 3] {
                 Section::ScheduledTasks,
                 Section::Providers,
                 Section::Ai,
+                Section::UsageLimits,
             ],
         ),
         (t.group_help, &[Section::Shortcuts]),
@@ -341,6 +352,16 @@ fn item_texts(item: Item, cx: &App) -> [&'static str; 3] {
             composer_text(cx).setting_follow_up,
             composer_text(cx).setting_follow_up_help,
             composer_text(cx).setting_follow_up_keywords,
+        ],
+        Item::AutoResumeLimited => [
+            t.setting_auto_resume_limited,
+            t.setting_auto_resume_limited_help,
+            t.setting_auto_resume_limited_keywords,
+        ],
+        Item::SnoozeLimited => [
+            t.setting_snooze_limited,
+            t.setting_snooze_limited_help,
+            t.setting_snooze_limited_keywords,
         ],
         Item::GitCli => [
             git_text(cx).setting_git_cli,
@@ -505,7 +526,7 @@ pub struct SettingsPage {
     scroll: ScrollHandle,
     /// Where the Claude accounts are in the providers section.
     accounts_at: ScrollAnchor,
-    _changes: [Subscription; 9],
+    _changes: [Subscription; 10],
 }
 
 impl EventEmitter<SettingsEvent> for SettingsPage {}
@@ -551,6 +572,8 @@ impl SettingsPage {
             cx.notify();
         });
         let server = cx.observe_global::<ServerSettingsShown>(|_, cx| cx.notify());
+        cx.set_global(NotificationsAsk::default());
+        let asking = cx.observe_global::<NotificationsAsk>(|_, cx| cx.notify());
         let xcode = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(devices_text(cx).xcode_automatic)
@@ -645,6 +668,7 @@ impl SettingsPage {
                 t3_typing,
                 shortcut_typing,
                 git_typing,
+                asking,
             ],
         };
         page.check_docker(window, cx);
@@ -1219,13 +1243,34 @@ impl SettingsPage {
                 .on_change(|on, _, cx| prefs::set_auto_float(*on, cx))
                 .into_any_element(),
             Item::Xcode => return self.render_xcode(label, help, cx),
-            Item::Notifications => Switch::new("notifications")
-                .checked(prefs.notifications)
-                .on_change(|on, _, cx| {
-                    prefs::set_notifications(*on, cx);
-                    crate::set_menus(cx);
-                })
-                .into_any_element(),
+            Item::Notifications => {
+                let n = notifications_text(cx);
+                let asking = cx.try_global::<NotificationsAsk>().cloned();
+                let help = if asking.as_ref().is_some_and(|ask| ask.declined) {
+                    n.notifications_declined
+                } else {
+                    help
+                };
+                let control = picker(
+                    "notifications",
+                    NotificationMode::ALL
+                        .map(|mode| {
+                            let label = match mode {
+                                NotificationMode::Off => n.mode_off,
+                                NotificationMode::Notifications => n.mode_notifications,
+                                NotificationMode::Sound => n.mode_sound,
+                                NotificationMode::NotificationsAndSound => {
+                                    n.mode_notifications_and_sound
+                                }
+                            };
+                            (mode, label.into())
+                        })
+                        .to_vec(),
+                    prefs.notification_mode,
+                    choose_notification_mode,
+                );
+                return row(label, Some(help), control, cx);
+            }
             Item::Suggestions => {
                 // Unknown until the server sends its settings.
                 let on = cx
@@ -1266,6 +1311,50 @@ impl SettingsPage {
                 prefs::set_follow_up,
                 cx,
             ),
+            Item::AutoResumeLimited | Item::SnoozeLimited => {
+                // Unknown until the server sends its settings.
+                let settings = cx
+                    .try_global::<ServerSettingsShown>()
+                    .and_then(|shown| shown.0.as_ref());
+                let on = settings.map(|settings| match item {
+                    Item::AutoResumeLimited => settings.auto_resume_limited_threads,
+                    _ => settings.snooze_limited_threads,
+                });
+                let help = if on.is_some() {
+                    help
+                } else {
+                    t.setting_server_unknown
+                };
+                let id = if item == Item::AutoResumeLimited {
+                    "auto-resume-limited"
+                } else {
+                    "snooze-limited"
+                };
+                return row(
+                    label,
+                    Some(help),
+                    Switch::new(id)
+                        .checked(on == Some(true))
+                        .disabled(on.is_none())
+                        // The switch shows the change once the server confirms it.
+                        .on_change(move |on, _, cx| {
+                            let patch = if item == Item::AutoResumeLimited {
+                                SettingsPatch {
+                                    auto_resume_limited_threads: Some(*on),
+                                    ..SettingsPatch::default()
+                                }
+                            } else {
+                                SettingsPatch {
+                                    snooze_limited_threads: Some(*on),
+                                    ..SettingsPatch::default()
+                                }
+                            };
+                            workspace::update_server_settings(patch, cx)
+                        })
+                        .into_any_element(),
+                    cx,
+                );
+            }
             Item::GitCli => return self.render_git_cli(cx),
             Item::DockerCli => return self.render_docker_cli(cx),
             Item::LocalAutoConnect => Switch::new("local-auto-connect")
@@ -1668,6 +1757,43 @@ fn line_picker(
 
 /// A dropdown of `options`, showing `current`, that calls `choose` with the
 /// one the user picks.
+/// Asking macOS whether tern may show notifications, for the mode the user
+/// picked, and whether it said no.
+#[derive(Clone, Default)]
+struct NotificationsAsk {
+    declined: bool,
+}
+
+impl Global for NotificationsAsk {}
+
+/// Sets the notification mode the user picked. A mode that shows
+/// notifications first asks whether tern may, as upstream asks the browser,
+/// and stays as it was when the user declined.
+fn choose_notification_mode(mode: NotificationMode, cx: &mut App) {
+    cx.set_global(NotificationsAsk::default());
+    let asked = mode
+        .has_notifications()
+        .then(tern_notifications_view::notify::request_permission)
+        .flatten();
+    let Some(answer) = asked else {
+        prefs::set_notification_mode(mode, cx);
+        crate::set_menus(cx);
+        return;
+    };
+    cx.spawn(async move |cx| {
+        let granted = answer.await.unwrap_or(false);
+        cx.update(|cx| {
+            if granted {
+                prefs::set_notification_mode(mode, cx);
+                crate::set_menus(cx);
+            } else {
+                cx.set_global(NotificationsAsk { declined: true });
+            }
+        });
+    })
+    .detach();
+}
+
 fn picker<T: Copy + PartialEq + 'static>(
     id: &'static str,
     options: Vec<(T, SharedString)>,
