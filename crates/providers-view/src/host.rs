@@ -11,9 +11,11 @@ use tern_backend::SetupCall;
 use tern_protocol::ids::RunId;
 use tern_protocol::provider_setup::{AuthState, InstallState};
 use tern_protocol::server::ServerProvider;
-use tern_providers::claude_accounts::{self as logic, Account, AccountError, Accounts, Offer};
+use tern_providers::claude_accounts::{
+    self as logic, Account, AccountError, Accounts, Offer, ShownName,
+};
 use tern_providers::claude_add::{Choice, Phase};
-use tern_providers::claude_switch::{self as switching, Move, Strategy};
+use tern_providers::claude_switch::{self as switching, Strategy};
 use tokio::sync::oneshot;
 
 /// Where a provider instance's setup through the server is, once the server
@@ -59,9 +61,9 @@ pub struct AddShown {
     /// The terminal the sign-in runs in.
     pub terminal: Option<AnyView>,
     /// The name of the account signed in before.
-    pub previous: Option<String>,
+    pub previous: Option<ShownName>,
     /// The name of the account added, once tern keeps it.
-    pub added: Option<String>,
+    pub added: Option<ShownName>,
     pub can_go_back: bool,
 }
 
@@ -86,7 +88,7 @@ pub struct AccountsShown {
     pub all_limited: Option<Option<Timestamp>>,
     /// The account the user switched to while Claude turns ran, until they
     /// end.
-    pub running_notice: Option<String>,
+    pub running_notice: Option<ShownName>,
 }
 
 impl Global for AccountsShown {}
@@ -137,8 +139,9 @@ pub struct Host {
     pub cancel_adding_claude: fn(&mut App),
     /// Ends adding a Claude account with the user's answer.
     pub finish_adding_claude: fn(Choice, &mut App),
-    /// Moves an account one place in the user's order.
-    pub move_claude_account: fn(String, Move, &mut App),
+    /// Moves an account to a slot in the user's order
+    /// ([`switching::move_account`]).
+    pub move_claude_account: fn(String, usize, &mut App),
     /// Names an account.
     pub rename_claude_account: fn(String, String, &mut App),
     /// Forgets an account.
@@ -214,10 +217,11 @@ pub fn claude_add_shown(cx: &App) -> Option<AddShown> {
         .and_then(|shown| shown.0.clone())
 }
 
-/// Moves account `id` one place in the user's order.
-pub fn move_claude_account(id: String, by: Move, cx: &mut App) {
+/// Moves account `id` to `slot` in the user's order, the gap before the
+/// account at that index.
+pub fn move_claude_account(id: String, slot: usize, cx: &mut App) {
     if let Some(host) = host(cx) {
-        (host.move_claude_account)(id, by, cx);
+        (host.move_claude_account)(id, slot, cx);
     }
 }
 

@@ -6,11 +6,9 @@
 use tern_protocol::ids::RunId;
 use tern_protocol::server::ServerProvider;
 use tern_protocol::usage_limits::UsageLimits;
-use tern_providers::claude_accounts::{self as logic, Accounts, AutoSwitch};
+use tern_providers::claude_accounts::{self as logic, Account, Accounts, AutoSwitch, ShownName};
 use tern_providers::claude_add::{self as add, AddClaude, Choice, Kept, Phase};
-use tern_providers::claude_switch::{
-    self as switching, Move, Next, Pending, ReturnToFirst, Situation,
-};
+use tern_providers::claude_switch::{self as switching, Next, Pending, ReturnToHigher, Situation};
 use tern_providers::provider_settings::{self, Service};
 
 use super::*;
@@ -47,11 +45,11 @@ pub(super) struct ClaudeAccounts {
     /// A switch away from a limit that waits for the Claude turns running
     /// to end, with the runs to resume after it.
     pending: Pending<(ServerKey, ThreadId, RunId)>,
-    /// Going back to the first account once its limit resets.
-    back: ReturnToFirst,
+    /// Going back up the order once a higher account's limit resets.
+    back: ReturnToHigher,
     /// The account the user switched to while Claude turns ran, which they
     /// pick up from their next request, until those turns end.
-    running_notice: Option<String>,
+    running_notice: Option<ShownName>,
     /// When tern last said it carries on with every account at its limit,
     /// so it says it once.
     told_all_limited: Option<Option<Timestamp>>,
@@ -89,8 +87,8 @@ struct AddTerminal {
 
 /// What [`Workspace::run_auto_switch`] decided.
 enum Decided {
-    /// Switch to the account, resume the runs, and whether it goes back to
-    /// the first account.
+    /// Switch to the account, resume the runs, and whether it goes back up
+    /// the order.
     Switch(String, Vec<(ServerKey, ThreadId, RunId)>, bool),
     /// Resume the runs on the account in use.
     Resume(Vec<(ServerKey, ThreadId, RunId)>),
@@ -105,7 +103,7 @@ enum Why {
     Hand,
     /// The account in use hit its limit.
     Limit,
-    /// The first account's limit reset.
+    /// A higher account's limit reset.
     Back,
 }
 
@@ -138,7 +136,7 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let list = cx.background_spawn(async move { store::load() }).await;
             let _ = this.update(cx, |this, cx| {
-                this.claude.back = ReturnToFirst::loaded(&list.accounts);
+                this.claude.back = ReturnToHigher::loaded(&list.accounts);
                 // Read before limits come in over the saved ones.
                 this.claude.restored = switching::waiting_when_saved(&list.accounts);
                 this.claude.list = Some(list);
@@ -170,7 +168,7 @@ impl Workspace {
                 .list
                 .as_ref()
                 .and_then(|list| list.get(id))
-                .map(|account| account.name().to_owned())
+                .map(Account::shown_name)
         };
         let adding = claude.adding.as_ref().map(|adding| {
             let phase = adding.flow.phase().clone();
@@ -562,27 +560,32 @@ impl Workspace {
                     .list
                     .as_ref()
                     .and_then(|list| list.get(&id))
-                    .map(|account| account.name().to_owned())
-                    .unwrap_or(id);
+                    .map(Account::shown_name)
+                    .unwrap_or(ShownName {
+                        text: id,
+                        email: false,
+                    });
                 let at = &tern_providers_view::text::t(cx).accounts;
                 this.claude.running_notice = None;
                 let notice = if !resume.is_empty() {
-                    Some((at.switched_resuming)(&name))
+                    Some((at.switched_resuming)(&name.text))
                 } else {
                     match why {
-                        Why::Limit => Some((at.switched)(&name)),
-                        Why::Back => Some((at.went_back)(&name)),
+                        Why::Limit => Some((at.switched)(&name.text)),
+                        Why::Back => Some((at.went_back)(&name.text)),
                         // A turn under way keeps the credential it read
                         // for up to 30 seconds.
                         Why::Hand if this.claude_turn_running() => {
                             this.claude.running_notice = Some(name.clone());
-                            Some((at.switched_while_running)(&name))
+                            Some((at.switched_while_running)(&name.text))
                         }
                         Why::Hand => None,
                     }
                 };
                 if let Some(notice) = notice {
                     this.notice = Some(notice.into());
+                    // Masked in the notice until the cursor is over it.
+                    this.notice_email = name.email().map(|email| email.to_owned().into());
                 }
                 this.resume_after_switch(resume, cx);
             },
@@ -661,12 +664,12 @@ impl Workspace {
         );
     }
 
-    /// Moves account `id` one place in the user's order. The order applies
+    /// Moves account `id` to `slot` in the user's order. The order applies
     /// from the next switch; moving never switches.
-    fn move_claude_account(&mut self, id: String, by: Move, cx: &mut Context<Self>) {
+    fn move_claude_account(&mut self, id: String, slot: usize, cx: &mut Context<Self>) {
         self.account_step(
             move |_, list| {
-                if switching::move_account(&mut list.accounts, &id, by) {
+                if switching::move_account(&mut list.accounts, &id, slot) {
                     store::save(list)
                 } else {
                     Ok(())
@@ -786,13 +789,13 @@ impl Workspace {
 
     /// Makes the automatic switch tern owes, once no Claude turn runs on a
     /// server on this Mac: away from a limit by the user's strategy, or back
-    /// to the first account once its limit resets. When no account has
+    /// up to a higher account once its limit resets. When no account has
     /// room, the stopped runs wait for the soonest account to reset, and it
     /// says when they carry on.
     fn run_auto_switch(&mut self, cx: &mut Context<Self>) {
         let prefs = prefs::get(cx);
         let (on, strategy) = (prefs.auto_switch_claude, prefs.claude_strategy);
-        let return_to_first = on && prefs.claude_return_to_first;
+        let return_to_higher = on && prefs.claude_return_to_higher;
         let running = self.claude_turn_running();
         let shown = (
             self.claude.pending.is_limited(),
@@ -815,7 +818,7 @@ impl Workspace {
                 let back_to = claude
                     .back
                     .observe(&list.accounts, active, now)
-                    .filter(|_| return_to_first && claude.auto.due(now));
+                    .filter(|_| return_to_higher && claude.auto.due(now));
                 // Until the sign-in watch looks, the account in use is
                 // unknown and could be picked as another.
                 if claude.busy || !claude.watched {
@@ -953,10 +956,10 @@ pub fn finish_adding_claude(choice: Choice, cx: &mut App) {
     }
 }
 
-/// Moves account `id` one place in the user's order.
-pub fn move_claude_account(id: String, by: Move, cx: &mut App) {
+/// Moves account `id` to `slot` in the user's order.
+pub fn move_claude_account(id: String, slot: usize, cx: &mut App) {
     if let Some(workspace) = workspace(cx) {
-        workspace.update(cx, |this, cx| this.move_claude_account(id, by, cx));
+        workspace.update(cx, |this, cx| this.move_claude_account(id, slot, cx));
     }
 }
 
