@@ -18,6 +18,7 @@
 pub mod enrich;
 pub mod identity;
 pub mod schema;
+pub mod search;
 pub mod shell;
 pub mod turn_item;
 
@@ -33,6 +34,8 @@ pub enum Shadow {
     TurnItem,
     /// `orchestration.getArchivedShellSnapshot`.
     ArchivedShell,
+    /// `orchestration.searchThreads`.
+    SearchThreads,
 }
 
 /// What shadow reads read from.
@@ -94,6 +97,15 @@ pub fn answer(
                 })?;
             let identities = identities(enrichment, &archived.projects)?;
             Ok(shell::archived_answer(&archived, &identities))
+        }
+        Shadow::SearchThreads => {
+            let input = search::Input::read(&payload).ok_or(Forward::Payload)?;
+            let now = jiff::Timestamp::now().as_millisecond() as f64;
+            search::answer(sources.store, &input, now).map_err(|refusal| match refusal {
+                search::Refusal::Payload => Forward::Payload,
+                search::Refusal::Store => Forward::Store,
+                search::Refusal::Row => Forward::Row,
+            })
         }
     }
 }
