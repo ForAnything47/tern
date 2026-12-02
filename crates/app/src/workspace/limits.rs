@@ -1,227 +1,237 @@
-//! The bar along the bottom of the window, as Orca shows one: a compact item
-//! per provider that reports usage limits, with its icon, how full its
-//! busiest window is and the share used. Resting the pointer on an item shows
-//! its details, a click keeps them open, and right-clicking the bar chooses
-//! which providers show.
+//! The providers' usage limits: reading them again, at a reset and when
+//! the user asks, the thread panel's limits section, which shows the
+//! agent the thread sends to, and the details of each agent, which open
+//! from it. Right-clicking the details chooses which agents show.
 
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::popover::Popover;
+
 use tern_protocol::server::ServerProvider;
 use tern_protocol::usage_limits::{ResetCredits, ResetOutcome, UsageLimits};
-use tern_providers::usage_limits::{self, LimitsState, ProviderLimits};
+use tern_providers::usage_limits::{self, LimitsState};
 
 use super::*;
-use tern_providers_view::usage::{UsageItem, bar_item, provider_icon, window_row};
-
-/// How long the pointer rests on an item before its details show, and how
-/// long they stay once it leaves, as Orca has them.
-const OPEN_DELAY: Duration = Duration::from_millis(150);
-const CLOSE_DELAY: Duration = Duration::from_millis(80);
-/// About how wide an item is with its reset time. When the bar cannot fit
-/// every item that wide, the times are left out.
-const ITEM_WITH_RESET: f32 = 170.;
-
-/// Which provider's details show over the bar.
-#[derive(Default)]
-pub(super) struct UsageCard {
-    /// The provider instance whose details show, and whether a click keeps
-    /// them open.
-    open: Option<(String, bool)>,
-    /// The item the pointer is on.
-    over_item: Option<String>,
-    /// Whether the pointer is on the details.
-    over_card: bool,
-    /// Shows or hides the details once the pointer has rested.
-    _timer: Option<Task<()>>,
-}
-
-impl UsageCard {
-    pub(super) fn is_open(&self) -> bool {
-        self.open.is_some()
-    }
-}
+use tern_providers_view::usage::{provider_icon, window_row};
 
 impl Workspace {
-    /// The status bar, when it is on and a provider of the active server can
-    /// report limits. It shows those the user chose, or else those set up.
-    pub(super) fn render_status_bar(
-        &self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let prefs = prefs::get(cx);
-        if !prefs.status_bar {
-            return None;
-        }
-        let providers = &self.servers.active()?.config.as_ref()?.providers;
-        let items = usage_limits::providers(providers);
+    /// The providers of the active server that report limits and that the
+    /// user did not hide, by instance id.
+    pub(super) fn shown_limits(&self, cx: &App) -> Vec<String> {
+        let Some(config) = self
+            .servers
+            .active()
+            .and_then(|server| server.config.as_ref())
+        else {
+            return Vec::new();
+        };
+        let choices = prefs::get(cx).usage_providers;
+        usage_limits::providers(&config.providers)
+            .iter()
+            .filter(|item| choices.is_visible(item))
+            .map(|item| item.instance_id.to_owned())
+            .collect()
+    }
+
+    /// The limits section: the windows of the agent the thread sends to,
+    /// one line each, and the busiest of them for the section's folded
+    /// line. The other agents and each one's details open from the
+    /// heading's "Show all".
+    pub(super) fn render_limits(&self, cx: &mut Context<Self>) -> Option<(AnyElement, String)> {
+        let config = self.servers.active()?.config.as_ref()?;
+        let items = usage_limits::providers(&config.providers);
         if items.is_empty() {
             return None;
         }
-        let shown: Vec<&ProviderLimits> = items
-            .iter()
-            .filter(|item| prefs.usage_providers.is_visible(item))
-            .collect();
-        let room = f32::from(window.viewport_size().width) - 16.;
-        let resets = shown.len() as f32 * ITEM_WITH_RESET <= room;
+        let instance = self.composer_instance();
+        let item = instance.as_deref().and_then(|instance| {
+            items
+                .iter()
+                .find(|item| item.instance_id == instance || is_debug_stand_in(item, instance))
+        });
         let locale = text::locale(cx);
+        let t = t(cx);
+        let muted = cx.theme().muted_foreground;
+        let note = |text: String| {
+            div()
+                .px(px(10.))
+                .py_1()
+                .text_xs()
+                .text_color(muted)
+                .child(text)
+                .into_any_element()
+        };
+        let Some(item) = item else {
+            return Some((note(t.limits_not_reported.into()), String::new()));
+        };
+        let summary = self.limits_summary(&[item.instance_id.to_owned()]);
+        let lines = match &item.state {
+            LimitsState::Windows(windows) => windows
+                .iter()
+                .map(|window| {
+                    h_flex()
+                        .min_h(px(26.))
+                        .px(px(10.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(window_row(window, locale, cx)),
+                        )
+                        .into_any_element()
+                })
+                .collect(),
+            LimitsState::NeedsAccess => vec![note(t.usage_needs_access.into())],
+            LimitsState::Unavailable(message) => vec![note(
+                message
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| t.usage_unavailable.into()),
+            )],
+            LimitsState::Empty => vec![note(t.usage_not_checked.into())],
+        };
+        let name = SharedString::from(item.name.to_owned());
+        let heading = super::thread_panel::row_with(
+            div()
+                .size_4()
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(provider_icon(item.driver, 14., cx))
+                .into_any_element(),
+            name,
+            cx,
+        );
+        let body = v_flex()
+            .pb_1()
+            .child(heading)
+            .children(lines)
+            .into_any_element();
+        Some((body, summary))
+    }
+
+    /// The provider instance the composer sends to.
+    fn composer_instance(&self) -> Option<String> {
+        let target = self.settings_target()?;
+        let (selection, _, _) = self.current_settings(&target)?;
+        selection.0.get("instanceId")?.as_str().map(str::to_owned)
+    }
+
+    /// The limits heading's "Show all": every agent's details in a popover,
+    /// with their resets, usage pages and accounts.
+    pub(super) fn render_all_limits_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        let t = t(cx);
         let workspace = cx.weak_entity();
-        let focused = window.focused(cx);
-        let theme = cx.theme();
-        let bar = h_flex()
-            .id("status-bar")
-            // Orca's: 24px, its items 11px text, a little room between.
-            .h(px(24.))
-            .flex_shrink_0()
-            .px_2()
-            .gap_3()
-            .overflow_hidden()
-            .border_t_1()
-            .border_color(theme.border)
-            .bg(theme.title_bar)
-            .children(shown.into_iter().map(|item| {
-                let instance = item.instance_id.to_owned();
-                let open = self.usage_card.open.as_ref();
-                let showing = open.is_some_and(|(open, _)| *open == instance);
-                let pinned = open.is_some_and(|(open, pinned)| *open == instance && *pinned);
-                let on_hover = {
-                    let (workspace, instance) = (workspace.clone(), instance.clone());
-                    move |hovered: &bool, _: &mut Window, cx: &mut App| {
-                        let _ = workspace.update(cx, |this, cx| {
-                            this.hover_usage_item(&instance, *hovered, cx)
-                        });
-                    }
-                };
-                let on_open_change = {
-                    let (workspace, instance) = (workspace.clone(), instance.clone());
-                    move |open: &bool, _: &mut Window, cx: &mut App| {
-                        let _ = workspace
-                            .update(cx, |this, cx| this.click_usage_item(&instance, *open, cx));
-                    }
-                };
-                let workspace = workspace.clone();
-                Popover::new(ElementId::Name(format!("usage-{instance}").into()))
-                    .anchor(Anchor::BottomLeft)
-                    .w(px(260.))
-                    .p(px(10.))
-                    .open(showing)
-                    // Shown on hover, the details leave focus where it is, so
-                    // typing goes on. A click moves it in, for Escape.
-                    .when_some(focused.as_ref().filter(|_| !pinned), |this, focused| {
-                        this.track_focus(focused)
-                    })
-                    .on_open_change(on_open_change)
-                    .trigger(UsageItem {
-                        id: ElementId::Name(format!("usage-item-{instance}").into()),
-                        open: showing,
-                        on_hover: Box::new(on_hover),
-                        children: bar_item(item, resets, locale, cx),
-                    })
-                    .content(move |_, _, cx| card(&workspace, &instance, cx))
-            }))
-            .context_menu({
-                let workspace = workspace.clone();
-                move |menu, _, cx| providers_menu(menu, &workspace, cx)
-            });
-        Some(bar.into_any_element())
+        let changed = workspace.clone();
+        let button = Button::new("all-limits-button")
+            .ghost()
+            .xsmall()
+            .label(t.all_limits)
+            .selected(self.all_limits_open);
+        Popover::new("all-limits")
+            .anchor(Anchor::TopRight)
+            .open(self.all_limits_open)
+            .on_open_change(move |open, _, cx| {
+                let open = *open;
+                let _ = changed.update(cx, |this, cx| this.set_all_limits_open(open, cx));
+            })
+            .trigger(button)
+            .p_0()
+            .rounded(px(look::RADIUS_XL))
+            .content(move |_, window, cx| {
+                workspace
+                    .update(cx, |this, cx| this.render_all_limits(window, cx))
+                    .unwrap_or_else(|_| div().into_any_element())
+            })
+            .into_any_element()
     }
 
-    /// Notes the pointer coming onto or leaving the item of `instance`, to
-    /// show its details once it rests there or hide them once it left.
-    fn hover_usage_item(&mut self, instance: &str, hovered: bool, cx: &mut Context<Self>) {
-        let card = &mut self.usage_card;
-        if hovered {
-            card.over_item = Some(instance.to_owned());
-            match &card.open {
-                Some((open, _)) if open == instance => card._timer = None,
-                // Details a click kept open stay until closed.
-                Some((_, true)) => {}
-                _ => self.settle_usage_card_after(OPEN_DELAY, cx),
-            }
-        } else {
-            if card.over_item.as_deref() == Some(instance) {
-                card.over_item = None;
-            }
-            self.settle_usage_card_after(CLOSE_DELAY, cx);
+    pub(super) fn set_all_limits_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        if open && !self.all_limits_open {
+            self.limits_shown();
         }
+        self.all_limits_open = open;
+        cx.notify();
     }
 
-    /// Notes the pointer coming onto or leaving the details, which stay
-    /// while it is on them.
-    fn hover_usage_card(&mut self, hovered: bool, cx: &mut Context<Self>) {
-        self.usage_card.over_card = hovered;
-        if hovered {
-            self.usage_card._timer = None;
-        } else {
-            self.settle_usage_card_after(CLOSE_DELAY, cx);
-        }
+    /// Each shown agent's details, one under another. Right-clicking them
+    /// chooses which agents show.
+    fn render_all_limits(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let shown = self.shown_limits(cx);
+        let workspace = cx.weak_entity();
+        let border = cx.theme().border;
+        let cards = shown.iter().enumerate().map(|(index, instance)| {
+            div()
+                .id(ElementId::Name(format!("limits-{instance}").into()))
+                .px_3()
+                .py(px(10.))
+                .when(index > 0, |this| this.border_t_1().border_color(border))
+                .child(card(self, &workspace, instance, cx))
+        });
+        v_flex()
+            .id("all-limits")
+            .w(px(super::thread_panel::CARD_WIDTH))
+            .max_h(px(f32::from(window.viewport_size().height) - 104.))
+            .overflow_y_scroll()
+            .children(cards.collect::<Vec<_>>())
+            .context_menu(move |menu, _, cx| providers_menu(menu, &workspace, cx))
+            .into_any_element()
     }
 
-    fn settle_usage_card_after(&mut self, delay: Duration, cx: &mut Context<Self>) {
-        self.usage_card._timer = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(delay).await;
-            let _ = this.update(cx, |this, cx| this.settle_usage_card(cx));
-        }));
+    /// The busiest window among `shown`, as "Claude 42%".
+    fn limits_summary(&self, shown: &[String]) -> String {
+        let Some(config) = self
+            .servers
+            .active()
+            .and_then(|server| server.config.as_ref())
+        else {
+            return String::new();
+        };
+        usage_limits::providers(&config.providers)
+            .iter()
+            .filter(|item| shown.iter().any(|id| id == item.instance_id))
+            .filter_map(|item| match &item.state {
+                LimitsState::Windows(windows) => windows
+                    .iter()
+                    .map(|window| usage_limits::percent(window.used_percent))
+                    .max()
+                    .map(|percent| (item.name.to_owned(), percent)),
+                _ => None,
+            })
+            .max_by_key(|(_, percent)| *percent)
+            .map(|(name, percent)| format!("{name} {percent}%"))
+            .unwrap_or_default()
     }
 
-    /// Shows the details of the item the pointer rests on, or none, unless
-    /// a click keeps some open or the pointer is on them.
-    fn settle_usage_card(&mut self, cx: &mut Context<Self>) {
-        let card = &mut self.usage_card;
-        if card.over_card || matches!(card.open, Some((_, true))) {
-            return;
-        }
-        let next = card.over_item.clone().map(|instance| (instance, false));
-        if card.open != next {
-            card.open = next;
-            self.usage_card_shown(cx);
-            cx.notify();
-        }
+    /// Whether a provider's limits were checked under a minute ago, while
+    /// their details count the seconds since.
+    pub(super) fn limits_checked_lately(&self) -> bool {
+        let Some(config) = self
+            .servers
+            .active()
+            .and_then(|server| server.config.as_ref())
+        else {
+            return false;
+        };
+        let now = Timestamp::now().as_second();
+        config
+            .providers
+            .iter()
+            .filter_map(|provider| provider.usage_limits.as_ref())
+            .filter_map(|limits| limits.checked_at.parse::<Timestamp>().ok())
+            .any(|at| now - at.as_second() < 60)
     }
 
     /// Reads the limits again as their details come up, unless that was done
     /// a short while ago, as upstream's usage page does when it opens.
-    fn usage_card_shown(&mut self, _: &mut Context<Self>) {
-        if !self.usage_card.is_open() {
-            return;
-        }
+    pub(super) fn limits_shown(&mut self) {
         if let Some(server) = self.servers.active_mut()
             && server.status == ConnectionStatus::Connected
             && server.limits_refresh.start_automatic(Instant::now())
         {
             server.backend.refresh_limits();
         }
-    }
-
-    /// Takes in a click on the item of `instance`, or a dismissal of its
-    /// details: a click keeps them open, and a second one or a click
-    /// elsewhere closes them.
-    fn click_usage_item(&mut self, instance: &str, open: bool, cx: &mut Context<Self>) {
-        let card = &mut self.usage_card;
-        card._timer = None;
-        let hovered = card.over_item.as_deref() == Some(instance);
-        let showing = match &card.open {
-            Some((shown, pinned)) if shown == instance => Some(*pinned),
-            _ => None,
-        };
-        card.open = match showing {
-            // Details that came up on hover stay once the item is clicked.
-            Some(false) if hovered => Some((instance.to_owned(), true)),
-            Some(_) => None,
-            None if open => Some((instance.to_owned(), true)),
-            None => card.open.take(),
-        };
-        self.usage_card_shown(cx);
-        cx.notify();
-    }
-
-    /// Hides the details over the bar, as an action in them starts.
-    fn close_usage_card(&mut self, cx: &mut Context<Self>) {
-        self.usage_card.open = None;
-        self.usage_card._timer = None;
-        cx.notify();
     }
 
     /// Takes in the providers a server sent: shows the windows whose reset
@@ -364,8 +374,8 @@ impl Workspace {
     }
 }
 
-/// The menu that chooses which providers show in the bar, from a right
-/// click on it.
+/// The menu that chooses which providers show in the limits section, from
+/// a right click on it.
 fn providers_menu(
     menu: PopupMenu,
     workspace: &WeakEntity<Workspace>,
@@ -415,11 +425,12 @@ fn providers_menu(
 
 /// A provider's details, read from the workspace each time they draw, so a
 /// refresh shows in them at once.
-fn card(workspace: &WeakEntity<Workspace>, instance: &str, cx: &mut App) -> AnyElement {
-    let Some(this) = workspace.upgrade() else {
-        return div().into_any_element();
-    };
-    let this = this.read(cx);
+fn card(
+    this: &Workspace,
+    workspace: &WeakEntity<Workspace>,
+    instance: &str,
+    cx: &mut App,
+) -> AnyElement {
     let Some(provider) = this.provider(instance) else {
         return div().into_any_element();
     };
@@ -441,7 +452,10 @@ fn card(workspace: &WeakEntity<Workspace>, instance: &str, cx: &mut App) -> AnyE
     let close = {
         let workspace = workspace.clone();
         move |cx: &mut App| {
-            let _ = workspace.update(cx, |this, cx| this.close_usage_card(cx));
+            let _ = workspace.update(cx, |this, cx| {
+                this.set_all_limits_open(false, cx);
+                this.close_thread_popover(cx);
+            });
         }
     };
 
@@ -546,7 +560,7 @@ fn card(workspace: &WeakEntity<Workspace>, instance: &str, cx: &mut App) -> AnyE
                 .xsmall()
                 .compact()
                 .icon(IconName::ExternalLink)
-                .label(external.label)
+                .label(t.usage_page)
                 .on_click(move |_, _, cx| cx.open_url(&external.url))
         });
 
@@ -559,14 +573,9 @@ fn card(workspace: &WeakEntity<Workspace>, instance: &str, cx: &mut App) -> AnyE
             }
         }
     });
-    let workspace = workspace.clone();
     v_flex()
-        .id("usage-card")
         .gap_2()
         .text_xs()
-        .on_hover(move |hovered, _, cx| {
-            let _ = workspace.update(cx, |this, cx| this.hover_usage_card(*hovered, cx));
-        })
         .child(header)
         .child(body)
         .children(credits.map(|credits| {
@@ -791,6 +800,16 @@ pub(super) fn watch_claude_sign_in(cx: &mut Context<Workspace>) -> Task<()> {
             }
         }
     })
+}
+
+/// Whether `item` holds the made-up limits `add_debug_limits` put in the
+/// place of the provider `instance`, under an id of their own.
+fn is_debug_stand_in(item: &usage_limits::ProviderLimits<'_>, instance: &str) -> bool {
+    cfg!(debug_assertions)
+        && item
+            .instance_id
+            .strip_prefix("debug-")
+            .is_some_and(|stood_in| stood_in == instance)
 }
 
 /// For a debug build run with `TERN_DEBUG_USAGE_LIMITS` set: providers with
