@@ -43,6 +43,7 @@ pub struct Text {
     pub local_pair_failed: fn(&str) -> String,
     pub local_start_failed: fn(&str) -> String,
     pub local_start_timeout: &'static str,
+    pub with_log_path: fn(&str, &std::path::Path) -> String,
     /// `tern-server` would not start, with why.
     pub front_not_started: fn(&str) -> String,
     /// `tern-server` stopped on its own.
@@ -97,7 +98,8 @@ static EN: Text = Text {
     t3_choose_prompt: "Choose the t3 command line tool",
     local_pair_failed: |reason| format!("Couldn't connect to the server on this Mac: {reason}"),
     local_start_failed: |reason| format!("Couldn't run the local server: {reason}"),
-    local_start_timeout: "The local server didn't answer in time. Its output is in ~/Library/Application Support/tern/local-server.log.",
+    local_start_timeout: "The local server didn't answer in time.",
+    with_log_path: |message, path| format!("{message} Log file: {}", path.display()),
     front_not_started: |reason| {
         format!(
             "tern-server didn't start, so tern connects to the server on this Mac directly: {reason}"
@@ -159,7 +161,8 @@ static KO: Text = Text {
     t3_choose_prompt: "t3 명령줄 도구를 선택하세요",
     local_pair_failed: |reason| format!("이 Mac의 서버에 연결하지 못했어요: {reason}"),
     local_start_failed: |reason| format!("로컬 서버를 실행하지 못했어요: {reason}"),
-    local_start_timeout: "로컬 서버가 시간 안에 응답하지 않았어요. 로그는 ~/Library/Application Support/tern/local-server.log에 있어요.",
+    local_start_timeout: "로컬 서버가 시간 안에 응답하지 않았어요.",
+    with_log_path: |message, path| format!("{message} 로그 위치: {}", path.display()),
     front_not_started: |reason| {
         format!("tern-server를 시작하지 못해서 이 Mac의 서버에 바로 연결해요: {reason}")
     },

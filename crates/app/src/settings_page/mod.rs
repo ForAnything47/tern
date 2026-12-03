@@ -1387,7 +1387,18 @@ impl SettingsPage {
                 return div().into_any_element();
             }
         };
-        row(label, Some(help), control, cx)
+        let help_with_path = if matches!(item, Item::LocalAutoStart) {
+            tern_connections::cli::log_path()
+                .map(|path| (tern_connections_view::text::t(cx).with_log_path)(help, &path))
+        } else {
+            None
+        };
+        row(
+            label,
+            Some(help_with_path.as_deref().unwrap_or(help)),
+            control,
+            cx,
+        )
     }
 
     /// The Xcode path, as the device views draw it.
@@ -1652,12 +1663,7 @@ const ROW_HEIGHT: f32 = 64.;
 const SHORT_ROW_HEIGHT: f32 = 44.;
 
 /// One setting: its label and what it does, with its control on the right.
-fn row(
-    label: &'static str,
-    help: Option<&'static str>,
-    control: AnyElement,
-    cx: &App,
-) -> AnyElement {
+fn row(label: &'static str, help: Option<&str>, control: AnyElement, cx: &App) -> AnyElement {
     let theme = cx.theme();
     // As Orca's settings rows: the label and help on the left, the control
     // against the right edge, a line under each.

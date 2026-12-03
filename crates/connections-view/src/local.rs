@@ -298,7 +298,7 @@ pub fn start_local<H: Host>(this: &mut H, window: &mut Window, cx: &mut Context<
     {
         let (events, mut received) = tokio::sync::mpsc::unbounded_channel();
         let port = decide::serve_port(prefs::get(cx).local_port, local::is_port_free);
-        let supervisor = Supervisor::start(cli, t3_home.clone(), port, log, events);
+        let supervisor = Supervisor::start(cli, t3_home.clone(), port, log.clone(), events);
         cx.set_global(LocalSupervisor(Some(supervisor)));
         this.local_mut()._events = Some(cx.spawn(async move |this, cx| {
             while let Some(event) = received.recv().await {
@@ -338,7 +338,11 @@ pub fn start_local<H: Host>(this: &mut H, window: &mut Window, cx: &mut Context<
                     }
                     pair_local(this, window, cx);
                 }
-                None => this.local_mut().phase = Phase::Failed(t(cx).local_start_timeout.into()),
+                None => {
+                    let text = t(cx);
+                    this.local_mut().phase =
+                        Phase::Failed((text.with_log_path)(text.local_start_timeout, &log).into());
+                }
             }
             cx.notify();
         });

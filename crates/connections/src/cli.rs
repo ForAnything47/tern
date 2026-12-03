@@ -190,8 +190,7 @@ pub fn pair(cli: &Path, t3_home: &Path, found: &Found) -> Result<Endpoint, PairE
 
 /// Where the server tern runs writes its output.
 pub fn log_path() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME")?;
-    Some(PathBuf::from(home).join("Library/Application Support/tern/local-server.log"))
+    tern_paths::Directory::State.file("local-server.log")
 }
 
 /// What the server tern runs does.
