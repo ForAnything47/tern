@@ -315,7 +315,26 @@ pub fn is_port_free(port: u16) -> bool {
 }
 
 fn spawn(cli: &Path, t3_home: &Path, port: Option<u16>, log: &Log) -> std::io::Result<Child> {
-    let mut child = Command::new(cli)
+    let mut command = Command::new(cli);
+    // A graphical launcher can omit ~/.local/bin. The supervised server
+    // also needs to find the provider CLI after tern has found t3.
+    #[cfg(target_os = "linux")]
+    if let Some(home) = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+    {
+        let bin = home.join(".local/bin");
+        let path =
+            std::env::var_os("PATH").unwrap_or_else(|| "/usr/local/bin:/usr/bin:/bin".into());
+        let mut entries: Vec<_> = std::env::split_paths(&path).collect();
+        if bin.is_dir() && !entries.contains(&bin) {
+            entries.push(bin);
+            if let Ok(path) = std::env::join_paths(entries) {
+                command.env("PATH", path);
+            }
+        }
+    }
+    let mut child = command
         .args(local_server::serve_args(t3_home, port))
         .env("T3CODE_HOME", t3_home)
         .stdin(Stdio::null())

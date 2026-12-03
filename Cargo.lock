@@ -7338,6 +7338,7 @@ version = "0.0.0"
 dependencies = [
  "gpui-kit",
  "image",
+ "tempfile",
  "tern-conversation",
  "tern-core",
  "tern-l10n",
