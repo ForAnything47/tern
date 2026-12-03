@@ -66,6 +66,8 @@ pub(crate) struct Session {
     pub idle_release: Mutex<Option<tokio::task::AbortHandle>>,
     /// The bridge that held it exited: the turn under way ends, and the session is released then.
     pub gone: std::sync::atomic::AtomicBool,
+    /// The thread and the MCP credential it was opened with, revoked when it closes.
+    pub mcp_credential: Mutex<Option<(String, String)>>,
 }
 
 /// Runs a thread's pending effects.
@@ -88,6 +90,8 @@ pub struct Turns {
     /// Each thread's latest predicted next prompt (`promptSuggestionStore`), most recently
     /// updated last.
     suggestions: tokio::sync::watch::Sender<Vec<(String, Value)>>,
+    /// The agent tools' credentials, which sessions get when they open (`mcp`).
+    pub mcp: Arc<crate::own::mcp::Mcp>,
 }
 
 /// `MAX_PROMPT_SUGGESTIONS`: suggestions outlive their sessions, so only the most recently
@@ -106,6 +110,7 @@ impl Turns {
             run_effects: OnceLock::new(),
             idle_timeout: Mutex::new(None),
             suggestions: tokio::sync::watch::Sender::new(Vec::new()),
+            mcp: crate::own::mcp::Mcp::new(),
         })
     }
 
@@ -277,6 +282,14 @@ impl Turns {
     /// (`ResourceCleanupService.cleanupTerminals`), which the terminals' bridge runs.
     pub(crate) async fn close_terminals(&self, thread_id: &str) -> Result<(), String> {
         self.ask_running_bridge("terminals.closeThread", json!({ "threadId": thread_id }))
+            .await
+            .map(drop)
+    }
+
+    /// Closes the thread's device sessions, so other threads can claim the devices
+    /// (`ResourceCleanupService.cleanupDevices`).
+    pub(crate) async fn close_devices(&self, thread_id: &str) -> Result<(), String> {
+        self.ask_running_bridge("devices.closeThread", json!({ "threadId": thread_id }))
             .await
             .map(drop)
     }

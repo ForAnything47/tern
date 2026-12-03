@@ -9,7 +9,7 @@
 //! What each effect does in own mode, which has no previews or devices yet:
 //!
 //! - `terminal.cleanup`: stops the thread's terminals and deletes their history, in the bridge
-//!   that runs them (`turns`). Devices are not ported.
+//!   that runs them (`turns`), and closes its device sessions there.
 //! - `preview.cleanup`: nothing to close (PR 13 brings previews).
 //! - `provider-session.apply-thread-title`: gives the thread's live session the new title, when
 //!   its driver takes one (`turns`).
@@ -340,13 +340,20 @@ pub fn run(
                 rolled.map_err(|failed| failed.cause)
             }
             "provider-session.detach" => {
-                tokio::runtime::Handle::current()
-                    .block_on(turns.detach(thread_id, &field("providerSessionId")));
+                let handle = tokio::runtime::Handle::current();
+                handle.block_on(turns.detach(thread_id, &field("providerSessionId")));
+                // An archive or a delete revokes the thread's agent tools, live session or not.
+                if claimed.request["revokeMcpCredential"] == true {
+                    handle.block_on(turns.mcp.revoke_thread(thread_id));
+                }
                 Ok(())
             }
-            "terminal.cleanup" => {
-                tokio::runtime::Handle::current().block_on(turns.close_terminals(thread_id))
-            }
+            // Both run, and the first failure is the effect's, as upstream partitions them.
+            "terminal.cleanup" => tokio::runtime::Handle::current().block_on(async {
+                let terminals = turns.close_terminals(thread_id).await;
+                let devices = turns.close_devices(thread_id).await;
+                terminals.and(devices)
+            }),
             "provider-session.apply-thread-title" => tokio::runtime::Handle::current()
                 .block_on(turns.apply_title(thread_id, &field("title"))),
             "attachment.cleanup" => {

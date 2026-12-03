@@ -62,9 +62,11 @@ import { checkpointMethods } from "./checkpoints.ts";
 import * as Handoffs from "./handoffs.ts";
 import { textGenerationMethods } from "./textGeneration.ts";
 import * as Providers from "./providers.ts";
+import * as Devices from "./devices.ts";
 import * as Terminals from "./terminals.ts";
 import { workspaceMethods } from "./workspace.ts";
 import { makeSourceControlRuntime, sourceControlMethods, sourceControlStreams } from "./sourceControl.ts";
+import * as Mcp from "./mcp.ts";
 import { ErrorCode, Peer, PROTOCOL_VERSION, RpcError } from "./protocol.ts";
 
 const log = (message: string) => process.stderr.write(`${message}\n`);
@@ -342,6 +344,8 @@ const main = async () => {
   let runtime: ManagedRuntime.ManagedRuntime<any, never> | undefined;
   let feed: SettingsFeed | undefined;
   let sourceControl: ReturnType<typeof makeSourceControlRuntime> | undefined;
+  let mcp: ReturnType<typeof Mcp.makeMcpServer> | undefined;
+  let deviceHub: ReturnType<typeof Devices.makeDeviceHub> | undefined;
   const sessions = new Map<string, OpenSession>();
   /** Streams Rust subscribed to (`rpc.subscribe`), by its id. */
   const subscriptions = new Map<string, AbortController>();
@@ -433,7 +437,10 @@ const main = async () => {
           feed = settingsFeed;
           const current = Effect.runSync(Ref.get(settingsFeed.current));
           const ask = (askMethod: string, askParams: unknown) => peer.request(askMethod, askParams);
-          const layer = Providers.makeProvidersLayer(ask).pipe(
+          const layer = Layer.mergeAll(
+            Providers.makeProvidersLayer(ask),
+            Devices.makeDevicesLayer(settingsFeed, ask),
+          ).pipe(
             Layer.provideMerge(makeHostLayer(input, settingsFeed, ask, current)),
           );
           runtime = ManagedRuntime.make(layer as Layer.Layer<any, never, never>);
@@ -446,6 +453,9 @@ const main = async () => {
               return yield* tag;
             })),
           );
+          const scRuntime = sourceControl;
+          mcp = Mcp.makeMcpServer(ask, () => main, () => scRuntime.get());
+          deviceHub = Devices.makeDeviceHub(() => main);
           await run(Effect.void);
           void run(watchSettings(settingsFeed)).catch((error) => {
             if (!(error instanceof RpcError && error.code === ErrorCode.cancelled)) {
@@ -463,6 +473,8 @@ const main = async () => {
             await run(Scope.close(open.scope, Exit.void)).catch(() => undefined);
           }
           sessions.clear();
+          await mcp?.dispose().catch(() => undefined);
+          await deviceHub?.dispose().catch(() => undefined);
           await sourceControl?.dispose().catch(() => undefined);
           return null;
         }
@@ -477,6 +489,18 @@ const main = async () => {
             }),
             signal,
           );
+        case "mcp.address":
+          if (mcp === undefined) throw new RpcError(ErrorCode.internal, "initialize first");
+          return mcp.address(fields.secret);
+        case "deviceHub.address":
+          if (deviceHub === undefined) throw new RpcError(ErrorCode.internal, "initialize first");
+          return deviceHub.address(fields.secret);
+        case "devices.closeThread":
+          return run(Devices.closeThread(fields), signal);
+        case "mcpSessions.prepare":
+          return run(Mcp.prepareSession(fields), signal);
+        case "mcpSessions.clear":
+          return run(Mcp.clearSession(fields), signal);
         case "providers.current":
           return run(Providers.currentProviders, signal);
         case "rpc.call":
