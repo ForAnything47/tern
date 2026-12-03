@@ -1,6 +1,6 @@
 # tern
 
-tern is an unofficial Rust + GPUI desktop client derived from the T3 Code source code. It targets macOS desktop only. Never use T3 Code's name, wordmark, logos or icons in the app or its assets (see the upstream TRADEMARK.md).
+tern is an unofficial Rust + GPUI desktop client derived from the T3 Code source code. It targets macOS and Linux desktops. Never use T3 Code's name, wordmark, logos or icons in the app or its assets (see the upstream TRADEMARK.md).
 
 ## Layout
 
@@ -36,13 +36,13 @@ Crates follow four layers as µFeatures, and dependencies point down only. What 
 
 ## Commands
 
-- Run: `cargo run -p tern`. It pairs on its own with the T3 server running on this Mac, found in `T3CODE_HOME` or `~/.t3`, and can start one with the `t3` CLI. Otherwise it shows a connect form: paste the pairing link `t3 pair` prints, or a server address and code. To test it, point `HOME` or `T3CODE_HOME` at a scratch folder, never the live one, and set `TERN_KEYCHAIN=off` so it keeps tokens in that folder instead of the login Keychain. The session token is saved in `~/Library/Application Support/tern/server.json`. For development, `TERN_SERVER` (such as `ws://127.0.0.1:3773`) and `TERN_TOKEN` override it.
+- Run: `cargo run -p tern`. It pairs on its own with the T3 server running on this computer, found in `T3CODE_HOME` or `~/.t3`, and can start one with the `t3` CLI. Otherwise it shows a connect form: paste the pairing link `t3 pair` prints, or a server address and code. To test it, use a scratch `HOME` and `T3CODE_HOME` and set `TERN_KEYCHAIN=off`. On Linux, also isolate the XDG directories as described in [AGENTS.md](AGENTS.md). Server addresses go in `server.json`; session tokens go in the macOS Keychain or the private `tokens.json` file. For development, `TERN_SERVER` (such as `ws://127.0.0.1:3773`) and `TERN_TOKEN` override it.
 - Check before pushing: `cargo fmt --all` and `cargo clippy --workspace --all-targets --locked -- -D warnings`, then `cargo test --workspace --locked`.
 - There are no git hooks, on purpose. Do not add any.
 
 ## CI
 
-- CI runs on `ubuntu-latest` (fmt, clippy with `-D warnings`, test).
+- Ubuntu CI runs fmt, Clippy with `-D warnings`, workspace tests and a graphical startup check under Xvfb. The macOS job builds the client and proxy.
 - Linux CI does not compile `cfg(target_os = "macos")` code. Build and run such changes locally on macOS.
 - If CI needs another system library for GPUI's Linux backend, add it to the apt step in `.github/workflows/ci.yml`.
 - Dependabot opens grouped monthly PRs for cargo and GitHub Actions. `gpui-kit` gets its own group because its API can change between releases.
@@ -51,7 +51,7 @@ Crates follow four layers as µFeatures, and dependencies point down only. What 
 
 - Versions are `0.YYYYMMDD.N`: the release date, then the release count for that day starting at 0. Tags add a `v` prefix (`v0.20261130.0`).
 - Bump with `./scripts/bump-version.sh`. It updates `Cargo.toml` and `Cargo.lock`. Do not edit the version by hand.
-- There is no CD. `./scripts/bundle-macos.sh` builds `tern.app` in the release folder of cargo's target directory, and `--install` copies it to `/Applications`.
+- There is no CD. `./scripts/install-linux.sh` installs both Linux binaries and a desktop entry for the current user. `./scripts/bundle-macos.sh` builds `tern.app` in the release folder of cargo's target directory, and `--install` copies it to `/Applications`.
 
 ## Git
 
